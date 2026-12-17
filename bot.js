@@ -67,7 +67,7 @@ async function askAI(cacheKey, prompt) {
               Authorization: `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: "model: "llama-3.1-8b-instant",
               temperature: 0,
               messages: [
                 {
