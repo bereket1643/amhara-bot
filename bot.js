@@ -252,11 +252,11 @@ async function runForStudent(student, index) {
   const reattemptCount = {};
 
   try {
-    await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.fill("#username", student.user);
     await page.fill("#password", student.pass);
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 45000 }),
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60000 }),
       page.click("#loginbtn")
     ]);
 
@@ -268,12 +268,17 @@ async function runForStudent(student, index) {
 
     for (const courseUrl of COURSE_URLS) {
       console.log(`\nOpening course: ${courseUrl}`);
-      await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+      await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
 
       const firstAct = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]').first();
       if (await firstAct.count()) {
-        await firstAct.click();
-        await page.waitForLoadState("domcontentloaded");
+        const href = await firstAct.getAttribute("href");
+        if (href) {
+          await page.goto(href, { waitUntil: "domcontentloaded", timeout: 60000 });
+        } else {
+          await firstAct.evaluate((el) => el.click());
+          await page.waitForLoadState("domcontentloaded");
+        }
       }
 
       for (let step = 0; step < 1000; step++) {
@@ -351,8 +356,13 @@ async function runForStudent(student, index) {
 
         const nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
         if (await nextAct.count()) {
-          await nextAct.click();
-          await page.waitForLoadState("domcontentloaded");
+          const nextHref = await nextAct.getAttribute("href");
+          if (nextHref) {
+            await page.goto(nextHref, { waitUntil: "domcontentloaded", timeout: 60000 });
+          } else {
+            await nextAct.evaluate((el) => el.click());
+            await page.waitForLoadState("domcontentloaded");
+          }
         } else {
           console.log(`Course finished for ${student.user}!`);
           break;
