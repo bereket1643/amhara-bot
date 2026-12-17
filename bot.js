@@ -45,7 +45,7 @@ async function askAI(cacheKey, prompt) {
 
       try {
         let res, data, text;
-        if (apiKey.startsWith("AIza")) {
+        if (apiKey.startsWith("AIza") || apiKey.startsWith("AQ.")) {
           res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
