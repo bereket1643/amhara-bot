@@ -15,7 +15,10 @@ const API_KEYS = (process.env.GROQ_API_KEYS || "")
   .map((k) => k.trim())
   .filter((k) => k.length > 10);
 
-const COURSE_URLS = (process.env.COURSE_URLS || "")
+const COURSE_URLS = (
+  process.env.COURSE_URLS ||
+  "https://digitalamhara.et/dl/course/view.php?id=2\nhttps://digitalamhara.et/dl/course/view.php?id=3\nhttps://digitalamhara.et/dl/course/view.php?id=4"
+)
   .split(/[\n,]+/)
   .map((u) => u.trim())
   .filter((u) => u.startsWith("http"));
