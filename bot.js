@@ -39,15 +39,14 @@ async function askAI(cacheKey, prompt) {
     return answerCache[cacheKey];
   }
 
-  // Up to 5 full rounds across all keys so it NEVER skips on temporary rate limits
   for (let attempt = 1; attempt <= 5; attempt++) {
     for (let k = 0; k < API_KEYS.length; k++) {
       const apiKey = API_KEYS[(currentKeyIdx + k) % API_KEYS.length];
 
       try {
-        // 1. Google AI Studio / Gemini Keys (AIza...)
+        let res, data, text;
         if (apiKey.startsWith("AIza")) {
-          const res = await fetch(
+          res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
               method: "POST",
@@ -58,18 +57,10 @@ async function askAI(cacheKey, prompt) {
               })
             }
           );
-          const data = await res.json();
-          const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (res.ok && text) {
-            currentKeyIdx = (currentKeyIdx + k + 1) % API_KEYS.length;
-            answerCache[cacheKey] = text;
-            saveCache();
-            return text;
-          }
-        }
-        // 2. Groq Keys (gsk_...)
-        else if (apiKey.startsWith("gsk_")) {
-          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          data = await res.json();
+          text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        } else if (apiKey.startsWith("gsk_")) {
+          res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -87,18 +78,10 @@ async function askAI(cacheKey, prompt) {
               ]
             })
           });
-          const data = await res.json();
-          const text = data.choices?.[0]?.message?.content?.trim();
-          if (res.ok && text) {
-            currentKeyIdx = (currentKeyIdx + k + 1) % API_KEYS.length;
-            answerCache[cacheKey] = text;
-            saveCache();
-            return text;
-          }
-        }
-        // 3. OpenRouter Keys (sk-or-...)
-        else if (apiKey.startsWith("sk-or-")) {
-          const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          data = await res.json();
+          text = data.choices?.[0]?.message?.content?.trim();
+        } else if (apiKey.startsWith("sk-or-")) {
+          res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -110,14 +93,20 @@ async function askAI(cacheKey, prompt) {
               messages: [{ role: "user", content: prompt }]
             })
           });
-          const data = await res.json();
-          const text = data.choices?.[0]?.message?.content?.trim();
-          if (res.ok && text) {
-            currentKeyIdx = (currentKeyIdx + k + 1) % API_KEYS.length;
-            answerCache[cacheKey] = text;
-            saveCache();
-            return text;
-          }
+          data = await res.json();
+          text = data.choices?.[0]?.message?.content?.trim();
+        } else {
+          console.log(`  [KEY ERROR] Unknown key prefix: "${apiKey.slice(0, 6)}..."`);
+          continue;
+        }
+
+        if (res.ok && text) {
+          currentKeyIdx = (currentKeyIdx + k + 1) % API_KEYS.length;
+          answerCache[cacheKey] = text;
+          saveCache();
+          return text;
+        } else {
+          console.log(`  [API FAIL] Status ${res.status}: ${JSON.stringify(data.error || data).slice(0, 200)}`);
         }
       } catch (e) {
         console.log(`  [API Error] ${e.message}`);
@@ -128,7 +117,6 @@ async function askAI(cacheKey, prompt) {
     await sleep(15000);
   }
 
-  // STOP safely instead of guessing or submitting a 0 score
   throw new Error("All API keys exhausted! Stopping safely so no low score is submitted.");
 }
 
@@ -311,7 +299,6 @@ async function runForStudent(student, index) {
             continue;
           }
         } else if (url.includes("/mod/quiz/view.php")) {
-          // 1. New or unfinished quiz
           const startBtn = page.locator(
             'button:has-text("Attempt quiz"):not(:has-text("Re-attempt")), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt")'
           ).first();
@@ -325,7 +312,6 @@ async function runForStudent(student, index) {
             continue;
           }
 
-          // 2. Re-attempt ONLY if not passed yet (so next module unlocks)
           const reattemptBtn = page.locator('button:has-text("Re-attempt quiz")').first();
           if (await reattemptBtn.count()) {
             const pageText = (await page.locator("#region-main").innerText().catch(() => "")).toLowerCase();
@@ -350,7 +336,6 @@ async function runForStudent(student, index) {
             }
           }
         } else {
-          // Reading/Session page: wait 2.5s so Moodle registers "Viewed"
           await sleep(2500);
         }
 
