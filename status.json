@@ -1,19 +1,13 @@
 {
   "state": "running",
-  "student": "motta_sec695_@gmail.com",
+  "student": "motta_sec321_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "updatedAt": "2026-12-18T22:28:03.857Z",
+  "updatedAt": "2026-12-18T22:28:13.619Z",
   "courses": {
-    "Course 2": {
-      "done": 70,
-      "total": 139,
-      "percent": 50,
-      "state": "running"
-    },
     "Course 3": {
-      "done": 110,
-      "total": 110,
+      "done": 105,
+      "total": 105,
       "percent": 99,
       "state": "running"
     }
