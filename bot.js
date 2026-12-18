@@ -170,14 +170,15 @@ async function askAI(prompt) {
   throw new Error("All API keys exhausted");
 }
 
-// --- Safe Helpers ---
+// --- Safe Helpers (60s Timeout + Error Logging) ---
 async function safeGoto(page, url) {
   for (let i = 0; i < 3; i++) {
     try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
       return true;
-    } catch {
-      await sleep(1000);
+    } catch (err) {
+      console.log(`⚠️ ገጹን መክፈት አልተቻለም ${url} (ሙከራ ${i + 1}/3): ${err.message}`);
+      await sleep(2000);
     }
   }
   return false;
