@@ -488,7 +488,7 @@ async function processCourse(context, courseUrl) {
   }
 }
 
-// --- Student Runner ---
+// --- Student Runner (Fixed Login Wait) ---
 async function runForStudent(browser, student, courseUrls) {
   const context = await browser.newContext();
   const loginPage = await context.newPage();
@@ -498,15 +498,21 @@ async function runForStudent(browser, student, courseUrls) {
     await safeGoto(loginPage, "https://digitalamhara.et/dl/login/index.php");
     await loginPage.fill("#username", student.user);
     await loginPage.fill("#password", student.pass);
-    await safeClick(loginPage.locator("#loginbtn"));
-    await loginPage.waitForLoadState("domcontentloaded", { timeout: 25000 }).catch(() => {});
-    await sleep(1000);
+
+    // Wait up to 25 seconds for the site to redirect away from login/index.php
+    await Promise.all([
+      loginPage.waitForURL((url) => !url.toString().includes("login/index.php"), { timeout: 25000 }).catch(() => {}),
+      loginPage.locator("#loginbtn").click({ timeout: 15000 })
+    ]);
+    await loginPage.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
 
     if (loginPage.url().includes("login/index.php")) {
-      console.log(`❌ Login failed for ${student.user}`);
+      const errMsg = await loginPage.locator(".alert-danger, #loginerrormessage").first().innerText().catch(() => "Unknown reason (slow server or wrong credentials)");
+      console.log(`❌ Login failed for ${student.user}: ${errMsg.trim()}`);
       return;
     }
 
+    console.log(`✅ Logged in as ${student.user}! Starting ${courseUrls.length} course(s)...`);
     await loginPage.close();
 
     // Run all selected courses IN PARALLEL!
