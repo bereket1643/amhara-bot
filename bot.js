@@ -170,7 +170,7 @@ async function askAI(prompt) {
   throw new Error("All API keys exhausted");
 }
 
-// --- Safe Helpers (60s Timeout + Error Logging) ---
+// --- Safe Helpers (60s Timeout + Scroll + Mark Done) ---
 async function safeGoto(page, url) {
   for (let i = 0; i < 3; i++) {
     try {
@@ -184,12 +184,39 @@ async function safeGoto(page, url) {
   return false;
 }
 
-async function safeClick(locator, timeout = 10000) {
+async function safeClick(locator, timeout = 15000) {
   try {
     await locator.click({ timeout, noWaitAfter: true });
     return true;
   } catch {
     return false;
+  }
+}
+
+async function scrollToBottom(page) {
+  await page.evaluate(async () => {
+    await new Promise((resolve) => {
+      let totalHeight = 0;
+      const distance = 450;
+      const timer = setInterval(() => {
+        const scrollHeight = document.body.scrollHeight;
+        window.scrollBy(0, distance);
+        totalHeight += distance;
+        if (totalHeight >= scrollHeight - window.innerHeight || totalHeight > 25000) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 150);
+    });
+  }).catch(() => {});
+  await sleep(1500);
+}
+
+async function markActivityDone(page) {
+  const markBtn = page.locator('button[data-action="toggle-manual-completion"]:has-text("Mark as done"), button:has-text("Mark as done")').first();
+  if (await markBtn.isVisible().catch(() => false)) {
+    await safeClick(markBtn);
+    await sleep(2000);
   }
 }
 
@@ -333,13 +360,11 @@ async function solveQuestionsOnPage(page, courseTag) {
       await textInput.fill(answerText).catch(() => {});
     }
   }
-  console.log(`[${courseTag}] Solved ${qCount} question(s)`);
+  console.log(`📝 [${courseTag}] Solved ${qCount} question(s)`);
 }
 
-// --- Quiz Handler (Anti-Crash Submit) ---
-async function handleQuiz(page, quizUrl, courseTag) {
-  if (!(await safeGoto(page, quizUrl))) return;
-
+// --- Quiz Handler (Waits for Slow Server, Never Skips) ---
+async function handleQuiz(page, courseTag) {
   // Skip if already passed with high grade
   const bodyText = await page.locator("body").innerText().catch(() => "");
   const gradeMatch = bodyText.match(/(?:Highest grade|Final grade|Grade):\s*([\d.]+)\s*\/\s*([\d.]+)/i);
@@ -347,50 +372,60 @@ async function handleQuiz(page, quizUrl, courseTag) {
     const score = parseFloat(gradeMatch[1]);
     const max = parseFloat(gradeMatch[2]);
     if (max > 0 && score / max >= 0.7) {
-      return; // Already passed
+      console.log(`⏭️ [${courseTag}] Quiz already passed (${score}/${max})`);
+      return;
     }
   }
 
-  const startBtn = page.locator('button:has-text("Attempt quiz"), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt"), button:has-text("Re-attempt quiz"), input[value*="Attempt"], input[value*="Continue"]').first();
+  const startBtn = page.locator(
+    'button:has-text("Attempt quiz"), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt"), button:has-text("Re-attempt quiz"), input[value*="Attempt"], input[value*="Continue"]'
+  ).first();
+
   if ((await startBtn.count()) === 0) return;
 
   await safeClick(startBtn);
-  await sleep(600);
+  await sleep(1500);
 
   // Confirm "Start attempt" modal if shown
-  const confirmStart = page.locator('.modal-dialog button:has-text("Start attempt"), input[value="Start attempt"]').first();
+  const confirmStart = page.locator('.modal-dialog button:has-text("Start attempt"), input#id_submitbutton, input[value="Start attempt"]').first();
   if (await confirmStart.isVisible().catch(() => false)) {
     await safeClick(confirmStart);
-    await sleep(600);
   }
 
-  // Loop through quiz pages
+  // Wait up to 45s for slow server to open attempt.php
+  await page.waitForURL((u) => u.toString().includes("attempt.php") || u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
+  await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+
+  // Loop through all quiz pages
   for (let step = 0; step < 60; step++) {
-    await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
     const url = page.url();
 
     if (url.includes("attempt.php")) {
+      await scrollToBottom(page);
       await solveQuestionsOnPage(page, courseTag);
-      await sleep(300);
+      await sleep(500);
 
       const nextBtn = page.locator('input[name="next"], button:has-text("Next page"), button:has-text("Finish attempt")').first();
-      if ((await nextBtn.count()) > 0) {
-        await safeClick(nextBtn);
-        await sleep(600);
-      } else {
-        break;
-      }
+      if ((await nextBtn.count()) === 0) break;
+
+      const prevUrl = page.url();
+      await safeClick(nextBtn);
+      await page.waitForURL((u) => u.toString() !== prevUrl, { timeout: 45000 }).catch(() => {});
+      await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+      await sleep(1500);
     } else if (url.includes("summary.php")) {
       const submitBtn = page.locator('button:has-text("Submit all and finish")').first();
       if ((await submitBtn.count()) > 0) {
         await safeClick(submitBtn);
-        await sleep(500);
+        await sleep(1500);
 
-        const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').first();
-        if (await modalBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-          await safeClick(modalBtn, 15000);
-          await page.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
-          await sleep(1000);
+        const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish"), .modal-footer button:has-text("Submit all and finish")').last();
+        if (await modalBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
+          await safeClick(modalBtn, 20000);
+          await page.waitForURL((u) => !u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
+          await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+          await sleep(2000);
+          console.log(`✅ [${courseTag}] Quiz submitted!`);
         }
       }
       break;
@@ -400,7 +435,7 @@ async function handleQuiz(page, quizUrl, courseTag) {
   }
 }
 
-// --- Parallel Course Worker ---
+// --- Sequential Course Worker (Scroll + Mark Done + Next Activity Chain) ---
 async function processCourse(context, courseUrl) {
   const idMatch = courseUrl.match(/id=(\d+)/);
   const courseId = idMatch ? idMatch[1] : courseUrl;
@@ -411,7 +446,7 @@ async function processCourse(context, courseUrl) {
 
   const page = await context.newPage();
 
-  // Block images, media, and fonts for 3-5x faster page loads
+  // Block images, media, and fonts for faster loads
   await page.route("**/*", (route) => {
     const type = route.request().resourceType();
     if (["image", "media", "font"].includes(type)) {
@@ -425,53 +460,77 @@ async function processCourse(context, courseUrl) {
       liveStatus.courses[courseName].state = "error";
       return;
     }
+    await sleep(1500);
 
-    // Collect all activity links in the course
+    // Count total activities for progress bar & find first activity link
     const activities = await page.evaluate(() => {
       const items = [];
       const seen = new Set();
       document.querySelectorAll('a[href*="/mod/"]').forEach((a) => {
         const href = a.href;
         if (!href || seen.has(href)) return;
-        if (!/\/mod\/(page|quiz|lesson|resource|url)\/view\.php/.test(href)) return;
-
-        const container = a.closest("li.activity, .activity-item");
-        const isDone = container ? /\bDone\b/.test(container.innerText) : false;
-        const isQuiz = href.includes("/mod/quiz/");
-
+        if (!/\/mod\/(page|quiz|lesson|resource|url|hvp|h5pactivity)\/view\.php/.test(href)) return;
         seen.add(href);
-        items.push({ href, isDone, isQuiz });
+        items.push(href);
       });
       return items;
     });
 
     const total = activities.length;
+    if (total === 0) {
+      console.log(`⚠️ [${courseName}] No activities found (check enrolment).`);
+      liveStatus.courses[courseName] = { done: 0, total: 0, percent: 0, state: "error" };
+      await pushLiveStatus(true);
+      return;
+    }
+
     liveStatus.courses[courseName] = { done: 0, total, percent: 0, state: "running" };
-    console.log(`📘 [${courseName}] Found ${total} activities.`);
+    console.log(`📘 [${courseName}] Found ${total} activities. Starting sequential chain...`);
     await pushLiveStatus();
 
-    for (let i = 0; i < total; i++) {
-      const act = activities[i];
+    const visited = new Set();
+    let currentUrl = activities[0];
+    let step = 0;
 
-      if (!act.isQuiz && act.isDone) {
-        // Already completed page, skip instantly
-      } else if (act.isQuiz) {
-        await handleQuiz(page, act.href, courseName);
-      } else {
-        if (await safeGoto(page, act.href)) {
-          const markBtn = page.locator('button:has-text("Mark as done")').first();
-          if (await markBtn.isVisible().catch(() => false)) {
-            await safeClick(markBtn);
-            await sleep(300);
-          }
-        }
+    while (currentUrl && step < 300) {
+      if (visited.has(currentUrl)) {
+        const nextUnvisited = activities.find((u) => !visited.has(u));
+        if (!nextUnvisited) break;
+        currentUrl = nextUnvisited;
       }
 
-      const done = i + 1;
-      const percent = total > 0 ? Math.round((done / total) * 100) : 100;
-      liveStatus.courses[courseName] = { done, total, percent, state: done === total ? "completed" : "running" };
-      console.log(`[${courseName}] ${percent}% (${done}/${total})`);
-      await pushLiveStatus();
+      visited.add(currentUrl);
+      step++;
+
+      if (await safeGoto(page, currentUrl)) {
+        await sleep(1200);
+
+        // 1. Scroll note/page to bottom & mark as done
+        await scrollToBottom(page);
+        await markActivityDone(page);
+
+        // 2. If it's a Quiz / Self-Check, solve & submit completely
+        if (page.url().includes("/mod/quiz/")) {
+          await handleQuiz(page, courseName);
+        }
+
+        // Update progress
+        const percent = Math.min(99, Math.round((step / Math.max(total, step)) * 100));
+        liveStatus.courses[courseName] = { done: step, total: Math.max(total, step), percent, state: "running" };
+        console.log(`[${courseName}] ${percent}% (${step}/${Math.max(total, step)})`);
+        await pushLiveStatus();
+
+        // 3. Follow "Next activity" link if available, else pick next unvisited activity
+        const nextLink = page.locator('#next-activity-link, .activity-navigation a[id*="next"]').first();
+        if ((await nextLink.count()) > 0) {
+          const href = await nextLink.getAttribute("href");
+          currentUrl = href ? new URL(href, page.url()).href : null;
+        } else {
+          currentUrl = activities.find((u) => !visited.has(u)) || null;
+        }
+      } else {
+        currentUrl = activities.find((u) => !visited.has(u)) || null;
+      }
     }
 
     liveStatus.courses[courseName].state = "completed";
@@ -492,7 +551,6 @@ async function runForStudent(browser, student, courseUrls) {
   const context = await browser.newContext();
   const loginPage = await context.newPage();
 
-  // Block images/media/fonts on login page too for faster redirect
   await loginPage.route("**/*", (route) => {
     if (["image", "media", "font"].includes(route.request().resourceType())) {
       return route.abort();
@@ -506,10 +564,8 @@ async function runForStudent(browser, student, courseUrls) {
     await loginPage.fill("#username", student.user);
     await loginPage.fill("#password", student.pass);
 
-    // Click with noWaitAfter so slow server never causes TimeoutError
     await loginPage.locator("#loginbtn").click({ timeout: 20000, noWaitAfter: true });
 
-    // Wait up to 60 seconds for the site to redirect away from login/index.php
     await loginPage
       .waitForURL((url) => !url.toString().includes("login/index.php"), { timeout: 60000 })
       .catch(() => {});
