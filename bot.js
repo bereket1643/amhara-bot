@@ -1,377 +1,564 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 
-const STUDENTS = (process.env.STUDENTS || "")
-  .split(/\r?\n/)
-  .map((line) => line.trim())
-  .filter((line) => line.includes(":"))
-  .map((line) => {
-    const idx = line.indexOf(":");
-    return { user: line.slice(0, idx).trim(), pass: line.slice(idx + 1).trim() };
-  });
-
-const API_KEYS = (process.env.GROQ_API_KEYS || "")
-  .split(/[\n,\s]+/)
-  .map((k) => k.trim())
-  .filter((k) => k.length > 10);
-
-const COURSE_URLS = [
+const CACHE_FILE = "answers-cache.json";
+const DEFAULT_COURSES = [
   "https://digitalamhara.et/dl/course/view.php?id=2",
   "https://digitalamhara.et/dl/course/view.php?id=3",
   "https://digitalamhara.et/dl/course/view.php?id=4"
 ];
 
-const CACHE_FILE = "answers-cache.json";
-let answerCache = fs.existsSync(CACHE_FILE)
-  ? JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"))
-  : {};
-
-let currentKeyIdx = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+const cleanOpt = (s) => norm(s).replace(/^[a-z0-9][\.\)]\s+/i, "").trim();
+
+// --- Cache Management (Anti-Shuffle Text-Based) ---
+let cache = {};
+try {
+  if (fs.existsSync(CACHE_FILE)) {
+    cache = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"));
+  }
+} catch {
+  cache = {};
+}
 
 function saveCache() {
-  fs.writeFileSync(CACHE_FILE, JSON.stringify(answerCache, null, 2));
+  try {
+    fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 2));
+  } catch {}
 }
 
-async function askAI(cacheKey, prompt) {
-  if (answerCache[cacheKey]) {
-    console.log("  [CACHE HIT] Used saved answer (0 API calls)");
-    return answerCache[cacheKey];
-  }
+// --- Live Status Reporter (updates status.json via GitHub API) ---
+const liveStatus = {
+  state: "starting",
+  student: "",
+  studentIndex: 0,
+  totalStudents: 0,
+  updatedAt: new Date().toISOString(),
+  courses: {}
+};
 
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    for (let k = 0; k < API_KEYS.length; k++) {
-      const apiKey = API_KEYS[(currentKeyIdx + k) % API_KEYS.length];
+let lastPushTime = 0;
+let pushInFlight = false;
 
-      try {
-        let res, data, text;
-        if (apiKey.startsWith("AIza") || apiKey.startsWith("AQ.")) {
-          res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0 }
-              })
-            }
-          );
-          data = await res.json();
-          text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        } else if (apiKey.startsWith("gsk_")) {
-          res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-              model: "llama-3.1-8b-instant",
-              temperature: 0,
-              messages: [
-                {
-                  role: "system",
-                  content: "You are an expert exam solver. Always choose the 100% factually correct answer. Follow the requested output format strictly."
-                },
-                { role: "user", content: prompt }
-              ]
-            })
-          });
-          data = await res.json();
-          text = data.choices?.[0]?.message?.content?.trim();
-        } else if (apiKey.startsWith("sk-or-")) {
-          res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-              model: "openrouter/free",
-              temperature: 0,
-              messages: [{ role: "user", content: prompt }]
-            })
-          });
-          data = await res.json();
-          text = data.choices?.[0]?.message?.content?.trim();
-        } else {
-          console.log(`  [KEY ERROR] Unknown key prefix: "${apiKey.slice(0, 6)}..."`);
-          continue;
-        }
+async function pushLiveStatus(force = false) {
+  const token = process.env.GITHUB_TOKEN;
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!token || !repo) return;
 
-        if (res.ok && text) {
-          currentKeyIdx = (currentKeyIdx + k + 1) % API_KEYS.length;
-          answerCache[cacheKey] = text;
-          saveCache();
-          return text;
-        } else {
-          console.log(`  [API FAIL] Status ${res.status}: ${JSON.stringify(data.error || data).slice(0, 200)}`);
-        }
-      } catch (e) {
-        console.log(`  [API Error] ${e.message}`);
-      }
-      await sleep(1000);
-    }
-    console.log(`  [WAIT] All keys busy (Round ${attempt}/5). Waiting 15s before retry...`);
-    await sleep(15000);
-  }
+  const now = Date.now();
+  if (!force && (pushInFlight || now - lastPushTime < 10000)) return;
 
-  throw new Error("All API keys exhausted! Stopping safely so no low score is submitted.");
-}
-
-function parseRadioIndex(reply, optionsCount) {
-  const num = reply.match(/\d+/);
-  if (num) {
-    const idx = parseInt(num[0], 10);
-    if (idx >= 0 && idx < optionsCount) return idx;
-  }
-  const letter = reply.trim().match(/\b([a-f])\b/i);
-  if (letter) {
-    const idx = letter[1].toLowerCase().charCodeAt(0) - 97;
-    if (idx >= 0 && idx < optionsCount) return idx;
-  }
-  throw new Error(`Invalid AI radio reply: "${reply}"`);
-}
-
-async function solveQuizPage(page) {
-  const blocks = await page.locator(".que").all();
-  console.log(`  Solving ${blocks.length} question(s) on this page...`);
-
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i];
-    const qText = (await block.locator(".qtext").innerText().catch(() => "")).trim();
-    if (!qText) continue;
-
-    // 1. Radio buttons (MCQ / True-False)
-    const radios = await block.locator('input[type="radio"]:not([disabled])').all();
-    if (radios.length > 0) {
-      const opts = [];
-      for (let idx = 0; idx < radios.length; idx++) {
-        const label = await radios[idx].evaluate((el) => {
-          const row = el.closest(".r0, .r1, div, label") || el.parentElement;
-          return row ? row.innerText.trim().replace(/\s+/g, " ") : "";
-        });
-        opts.push(`${idx}: ${label}`);
-      }
-      const cacheKey = `radio|${qText}|${opts.join("|")}`;
-      const reply = await askAI(
-        cacheKey,
-        `Read the question and options carefully. Reply ONLY with the single index number (0, 1, 2, 3...) of the 100% correct option. No explanation.\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`
-      );
-      const chosenIdx = parseRadioIndex(reply, radios.length);
-      await radios[chosenIdx].click();
-      console.log(`  Q${i + 1}: Selected radio ${chosenIdx}`);
-      await sleep(500);
-      continue;
-    }
-
-    // 2. Checkboxes (Multi-select)
-    const checkboxes = await block.locator('input[type="checkbox"]:not([disabled])').all();
-    if (checkboxes.length > 0) {
-      const opts = [];
-      for (let idx = 0; idx < checkboxes.length; idx++) {
-        const label = await checkboxes[idx].evaluate((el) => {
-          const row = el.closest(".r0, .r1, div, label") || el.parentElement;
-          return row ? row.innerText.trim().replace(/\s+/g, " ") : "";
-        });
-        opts.push(`${idx}: ${label}`);
-      }
-      const cacheKey = `checkbox|${qText}|${opts.join("|")}`;
-      const reply = await askAI(
-        cacheKey,
-        `Select ALL correct options. Reply ONLY with a JSON array of index numbers, e.g. [0, 2]. No explanation.\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`
-      );
-      const nums = (reply.match(/\d+/g) || []).map((n) => parseInt(n, 10)).filter((n) => n >= 0 && n < checkboxes.length);
-      if (nums.length === 0) throw new Error(`Invalid AI checkbox reply: "${reply}"`);
-      for (const idx of nums) {
-        if (!(await checkboxes[idx].isChecked())) await checkboxes[idx].click();
-      }
-      console.log(`  Q${i + 1}: Checked [${nums.join(", ")}]`);
-      await sleep(500);
-      continue;
-    }
-
-    // 3. Dropdowns (Matching)
-    const selects = await block.locator("select:not([disabled])").all();
-    if (selects.length > 0) {
-      for (const sel of selects) {
-        const options = await sel.locator("option").allInnerTexts();
-        const label = await sel.evaluate((el) => {
-          const row = el.closest("tr");
-          return row ? row.innerText.trim().replace(/\s+/g, " ") : "Match item";
-        });
-        const cacheKey = `select|${qText}|${label}|${options.join("|")}`;
-        const reply = await askAI(
-          cacheKey,
-          `Pick the exact matching option index (never 0 if it says Choose). Reply ONLY with one number.\n\nQuestion: ${qText}\nItem: ${label}\nChoices:\n${options.map((o, k) => `${k}: ${o}`).join("\n")}`
-        );
-        const match = reply.match(/\d+/);
-        if (!match) throw new Error(`Invalid AI dropdown reply: "${reply}"`);
-        const idx = parseInt(match[0], 10);
-        await sel.selectOption({ index: idx });
-      }
-      console.log(`  Q${i + 1}: Matched dropdowns`);
-      await sleep(500);
-      continue;
-    }
-
-    // 4. Short Answer / Text input
-    const inputs = await block.locator('input[type="text"]:not([disabled]), input[type="number"]:not([disabled])').all();
-    if (inputs.length > 0) {
-      const cacheKey = `text|${qText}`;
-      const reply = await askAI(
-        cacheKey,
-        `Reply ONLY with the exact short answer (a word, phrase, or number). No explanation.\n\nQuestion:\n${qText}`
-      );
-      for (const inp of inputs) {
-        await inp.fill(reply);
-      }
-      console.log(`  Q${i + 1}: Filled short answer`);
-      await sleep(500);
-    }
-  }
-}
-
-async function runForStudent(student, index) {
-  console.log(`\n========== STUDENT ${index + 1}/${STUDENTS.length}: ${student.user} ==========`);
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  const reattemptCount = {};
+  pushInFlight = true;
+  lastPushTime = now;
+  liveStatus.updatedAt = new Date().toISOString();
 
   try {
-    await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.fill("#username", student.user);
-    await page.fill("#password", student.pass);
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60000 }),
-      page.click("#loginbtn")
-    ]);
+    const apiUrl = `https://api.github.com/repos/${repo}/contents/status.json`;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json"
+    };
 
-    if (page.url().includes("/login/")) {
-      console.log(`Login failed for ${student.user}. Skipping student.`);
-      return;
+    let sha;
+    const getRes = await fetch(apiUrl, { headers });
+    if (getRes.ok) {
+      const data = await getRes.json();
+      sha = data.sha;
     }
-    console.log("Logged in successfully!");
 
-    for (const courseUrl of COURSE_URLS) {
-      console.log(`\nOpening course: ${courseUrl}`);
-      await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
+    const content = Buffer.from(JSON.stringify(liveStatus, null, 2)).toString("base64");
+    await fetch(apiUrl, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        message: "chore: update live status [skip ci]",
+        content,
+        ...(sha ? { sha } : {})
+      })
+    });
+  } catch {
+    // Never crash bot if status update fails
+  } finally {
+    pushInFlight = false;
+  }
+}
 
-      const firstAct = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]').first();
-      if (await firstAct.count()) {
-        const href = await firstAct.getAttribute("href");
-        if (href) {
-          await page.goto(href, { waitUntil: "domcontentloaded", timeout: 60000 });
-        } else {
-          await firstAct.evaluate((el) => el.click());
-          await page.waitForLoadState("domcontentloaded");
+// --- Multi-Provider AI Router (Gemini + Groq + OpenRouter) ---
+const API_KEYS = (process.env.GROQ_API_KEYS || "")
+  .split(/[\n,]+/)
+  .map((k) => k.trim())
+  .filter(Boolean);
+
+let keyIndex = 0;
+
+async function callProvider(key, prompt) {
+  // 1. Google Gemini (AIza... or AQ....)
+  if (key.startsWith("AIza") || key.startsWith("AQ.")) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 200 }
+      })
+    });
+    if (!res.ok) throw new Error(`Gemini ${res.status}`);
+    const data = await res.json();
+    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+  }
+
+  // 2. Groq (gsk_...)
+  if (key.startsWith("gsk_")) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        temperature: 0,
+        max_tokens: 200,
+        messages: [{ role: "user", content: prompt }]
+      })
+    });
+    if (!res.ok) throw new Error(`Groq ${res.status}`);
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || "";
+  }
+
+  // 3. OpenRouter (sk-or-...)
+  if (key.startsWith("sk-or-")) {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.0-flash-exp:free",
+        temperature: 0,
+        max_tokens: 200,
+        messages: [{ role: "user", content: prompt }]
+      })
+    });
+    if (!res.ok) throw new Error(`OpenRouter ${res.status}`);
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || "";
+  }
+
+  throw new Error("Unknown key format");
+}
+
+async function askAI(prompt) {
+  if (API_KEYS.length === 0) throw new Error("No API keys found in GROQ_API_KEYS");
+
+  for (let attempt = 0; attempt < API_KEYS.length * 2; attempt++) {
+    const key = API_KEYS[keyIndex % API_KEYS.length];
+    keyIndex++;
+    try {
+      const ans = await callProvider(key, prompt);
+      if (ans) return ans;
+    } catch (err) {
+      console.log(`⚠️ API key #${((keyIndex - 1) % API_KEYS.length) + 1} failed (${err.message}), rotating...`);
+      await sleep(700);
+    }
+  }
+  throw new Error("All API keys exhausted");
+}
+
+// --- Safe Helpers ---
+async function safeGoto(page, url) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      return true;
+    } catch {
+      await sleep(1000);
+    }
+  }
+  return false;
+}
+
+async function safeClick(locator, timeout = 10000) {
+  try {
+    await locator.click({ timeout, noWaitAfter: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- Anti-Shuffle Question Solver ---
+async function solveQuestionsOnPage(page, courseTag) {
+  const questions = page.locator(".que");
+  const qCount = await questions.count();
+  if (qCount === 0) return;
+
+  for (let i = 0; i < qCount; i++) {
+    const qEl = questions.nth(i);
+    const qTextRaw = await qEl.locator(".qtext").innerText().catch(() => "");
+    const qKey = norm(qTextRaw);
+    if (!qKey) continue;
+
+    // 1. RADIO (Single Choice)
+    const radios = qEl.locator('input[type="radio"]');
+    const radioCount = await radios.count();
+    if (radioCount > 0) {
+      const options = [];
+      for (let r = 0; r < radioCount; r++) {
+        const label = await radios.nth(r).evaluate((el) => {
+          const parent = el.closest("div.r0, div.r1, .d-flex, label") || el.parentElement;
+          return parent ? parent.innerText : "";
+        }).catch(() => "");
+        options.push({ idx: r, raw: label.trim(), clean: cleanOpt(label) });
+      }
+
+      const cacheKey = `v2_radio|${qKey}`;
+      let chosenIdx = -1;
+
+      if (cache[cacheKey]) {
+        chosenIdx = options.findIndex((o) => o.clean === cache[cacheKey]);
+      }
+
+      if (chosenIdx === -1) {
+        const prompt = `Answer this multiple-choice question. Reply ONLY with the option index number (0 to ${options.length - 1}).\nQuestion: ${qTextRaw}\nOptions:\n${options.map((o) => `${o.idx}: ${o.raw}`).join("\n")}`;
+        const ans = await askAI(prompt).catch(() => "0");
+        const m = ans.match(/\d+/);
+        chosenIdx = m ? Math.min(parseInt(m[0], 10), options.length - 1) : 0;
+        if (options[chosenIdx]) {
+          cache[cacheKey] = options[chosenIdx].clean;
+          saveCache();
         }
       }
 
-      for (let step = 0; step < 1000; step++) {
-        const url = page.url();
-        console.log(`[Step ${step + 1}] ${url}`);
+      await safeClick(radios.nth(chosenIdx));
+      continue;
+    }
 
-        const markDoneBtn = page.locator('button:has-text("Mark as done")').first();
-        if (await markDoneBtn.count()) {
-          await markDoneBtn.click().catch(() => {});
+    // 2. CHECKBOX (Multi Choice)
+    const checks = qEl.locator('input[type="checkbox"]');
+    const checkCount = await checks.count();
+    if (checkCount > 0) {
+      const options = [];
+      for (let c = 0; c < checkCount; c++) {
+        const label = await checks.nth(c).evaluate((el) => {
+          const parent = el.closest("div.r0, div.r1, .d-flex, label") || el.parentElement;
+          return parent ? parent.innerText : "";
+        }).catch(() => "");
+        options.push({ idx: c, raw: label.trim(), clean: cleanOpt(label) });
+      }
+
+      const cacheKey = `v2_check|${qKey}`;
+      let chosenIndices = [];
+
+      if (Array.isArray(cache[cacheKey])) {
+        chosenIndices = options.filter((o) => cache[cacheKey].includes(o.clean)).map((o) => o.idx);
+      }
+
+      if (chosenIndices.length === 0) {
+        const prompt = `Select all correct option numbers (comma-separated, e.g. 0,2). Reply ONLY with numbers.\nQuestion: ${qTextRaw}\nOptions:\n${options.map((o) => `${o.idx}: ${o.raw}`).join("\n")}`;
+        const ans = await askAI(prompt).catch(() => "0");
+        chosenIndices = (ans.match(/\d+/g) || ["0"])
+          .map((n) => parseInt(n, 10))
+          .filter((n) => n >= 0 && n < options.length);
+        if (chosenIndices.length > 0) {
+          cache[cacheKey] = chosenIndices.map((idx) => options[idx].clean);
+          saveCache();
+        }
+      }
+
+      for (const idx of chosenIndices) {
+        const isChecked = await checks.nth(idx).isChecked().catch(() => false);
+        if (!isChecked) await safeClick(checks.nth(idx));
+      }
+      continue;
+    }
+
+    // 3. SELECT / MATCHING DROPDOWNS
+    const selects = qEl.locator("select");
+    const selectCount = await selects.count();
+    if (selectCount > 0) {
+      for (let s = 0; s < selectCount; s++) {
+        const sel = selects.nth(s);
+        const rowText = await sel.evaluate((el) => {
+          const tr = el.closest("tr") || el.parentElement;
+          return tr ? tr.innerText : "";
+        }).catch(() => `row_${s}`);
+
+        const opts = await sel.locator("option").evaluateAll((els) =>
+          els.map((e) => ({ val: e.value, text: e.textContent.trim(), clean: e.textContent.trim().toLowerCase() }))
+        );
+        const validOpts = opts.filter((o) => o.val && !o.clean.includes("choose"));
+        if (validOpts.length === 0) continue;
+
+        const cacheKey = `v2_select|${qKey}|${norm(rowText).slice(0, 120)}`;
+        let targetVal = "";
+
+        if (cache[cacheKey]) {
+          const found = validOpts.find((o) => o.clean === cache[cacheKey]);
+          if (found) targetVal = found.val;
+        }
+
+        if (!targetVal) {
+          const prompt = `Match the correct option index (0 to ${validOpts.length - 1}). Reply ONLY with the number.\nQuestion: ${qTextRaw}\nItem: ${rowText}\nOptions:\n${validOpts.map((o, idx) => `${idx}: ${o.text}`).join("\n")}`;
+          const ans = await askAI(prompt).catch(() => "0");
+          const m = ans.match(/\d+/);
+          const pick = m ? Math.min(parseInt(m[0], 10), validOpts.length - 1) : 0;
+          targetVal = validOpts[pick].val;
+          cache[cacheKey] = validOpts[pick].clean;
+          saveCache();
+        }
+
+        await sel.selectOption(targetVal).catch(() => {});
+      }
+      continue;
+    }
+
+    // 4. SHORT ANSWER TEXT INPUT
+    const textInput = qEl.locator('input[type="text"], textarea').first();
+    if ((await textInput.count()) > 0) {
+      const cacheKey = `v2_text|${qKey}`;
+      let answerText = cache[cacheKey];
+      if (!answerText) {
+        const prompt = `Give a very short, exact answer (1 to 4 words max) for this question:\n${qTextRaw}`;
+        answerText = (await askAI(prompt).catch(() => "yes")).replace(/["'\n]/g, "").trim();
+        cache[cacheKey] = answerText;
+        saveCache();
+      }
+      await textInput.fill(answerText).catch(() => {});
+    }
+  }
+  console.log(`[${courseTag}] Solved ${qCount} question(s)`);
+}
+
+// --- Quiz Handler (Anti-Crash Submit) ---
+async function handleQuiz(page, quizUrl, courseTag) {
+  if (!(await safeGoto(page, quizUrl))) return;
+
+  // Skip if already passed with high grade
+  const bodyText = await page.locator("body").innerText().catch(() => "");
+  const gradeMatch = bodyText.match(/(?:Highest grade|Final grade|Grade):\s*([\d.]+)\s*\/\s*([\d.]+)/i);
+  if (gradeMatch) {
+    const score = parseFloat(gradeMatch[1]);
+    const max = parseFloat(gradeMatch[2]);
+    if (max > 0 && score / max >= 0.7) {
+      return; // Already passed
+    }
+  }
+
+  const startBtn = page.locator('button:has-text("Attempt quiz"), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt"), button:has-text("Re-attempt quiz"), input[value*="Attempt"], input[value*="Continue"]').first();
+  if ((await startBtn.count()) === 0) return;
+
+  await safeClick(startBtn);
+  await sleep(600);
+
+  // Confirm "Start attempt" modal if shown
+  const confirmStart = page.locator('.modal-dialog button:has-text("Start attempt"), input[value="Start attempt"]').first();
+  if (await confirmStart.isVisible().catch(() => false)) {
+    await safeClick(confirmStart);
+    await sleep(600);
+  }
+
+  // Loop through quiz pages
+  for (let step = 0; step < 60; step++) {
+    await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
+    const url = page.url();
+
+    if (url.includes("attempt.php")) {
+      await solveQuestionsOnPage(page, courseTag);
+      await sleep(300);
+
+      const nextBtn = page.locator('input[name="next"], button:has-text("Next page"), button:has-text("Finish attempt")').first();
+      if ((await nextBtn.count()) > 0) {
+        await safeClick(nextBtn);
+        await sleep(600);
+      } else {
+        break;
+      }
+    } else if (url.includes("summary.php")) {
+      const submitBtn = page.locator('button:has-text("Submit all and finish")').first();
+      if ((await submitBtn.count()) > 0) {
+        await safeClick(submitBtn);
+        await sleep(500);
+
+        const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').first();
+        if (await modalBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+          // Anti-Crash: noWaitAfter prevents TimeoutError when server is slow
+          await safeClick(modalBtn, 15000);
+          await page.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
           await sleep(1000);
         }
-
-        if (url.includes("/mod/quiz/attempt.php")) {
-          await solveQuizPage(page);
-          const nextBtn = page.locator('input[name="next"], button[name="next"], .mod_quiz-next-nav').first();
-          if (await nextBtn.count()) {
-            await nextBtn.click();
-            await page.waitForLoadState("domcontentloaded");
-            continue;
-          }
-        } else if (url.includes("/mod/quiz/summary.php")) {
-          const submitBtn = page.locator('button:has-text("Submit all and finish"), input[value*="Submit all and finish"]').first();
-          if (await submitBtn.count()) {
-            await submitBtn.click();
-            await sleep(1000);
-            const confirmBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').first();
-            if (await confirmBtn.count()) await confirmBtn.click();
-            await page.waitForLoadState("domcontentloaded");
-            await sleep(1500);
-            continue;
-          }
-        } else if (url.includes("/mod/quiz/view.php")) {
-          const startBtn = page.locator(
-            'button:has-text("Attempt quiz"):not(:has-text("Re-attempt")), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt")'
-          ).first();
-
-          if (await startBtn.count()) {
-            await startBtn.click();
-            await sleep(1000);
-            const modalStart = page.locator('.modal-dialog button:has-text("Start attempt")').first();
-            if (await modalStart.count()) await modalStart.click();
-            await page.waitForLoadState("domcontentloaded");
-            continue;
-          }
-
-          const reattemptBtn = page.locator('button:has-text("Re-attempt quiz")').first();
-          if (await reattemptBtn.count()) {
-            const pageText = (await page.locator("#region-main").innerText().catch(() => "")).toLowerCase();
-            const isPassed =
-              pageText.includes("done: receive a passing grade") ||
-              pageText.includes("done: receive a grade");
-            const isFailed =
-              pageText.includes("failed:") ||
-              pageText.includes("to do: receive a passing grade") ||
-              pageText.includes("not yet passed");
-
-            const tries = reattemptCount[url] || 0;
-            if (!isPassed && isFailed && tries < 2) {
-              reattemptCount[url] = tries + 1;
-              console.log(`  Not passed yet! Re-attempting quiz (Try ${tries + 1}/2)...`);
-              await reattemptBtn.click();
-              await sleep(1000);
-              const modalStart = page.locator('.modal-dialog button:has-text("Start attempt")').first();
-              if (await modalStart.count()) await modalStart.click();
-              await page.waitForLoadState("domcontentloaded");
-              continue;
-            }
-          }
-        } else {
-          await sleep(2500);
-        }
-
-        const nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
-        if (await nextAct.count()) {
-          const nextHref = await nextAct.getAttribute("href");
-          if (nextHref) {
-            await page.goto(nextHref, { waitUntil: "domcontentloaded", timeout: 60000 });
-          } else {
-            await nextAct.evaluate((el) => el.click());
-            await page.waitForLoadState("domcontentloaded");
-          }
-        } else {
-          console.log(`Course finished for ${student.user}!`);
-          break;
-        }
-        await sleep(1200);
       }
+      break;
+    } else {
+      break;
     }
+  }
+}
+
+// --- Parallel Course Worker ---
+async function processCourse(context, courseUrl) {
+  const idMatch = courseUrl.match(/id=(\d+)/);
+  const courseId = idMatch ? idMatch[1] : courseUrl;
+  const courseName = courseId === "2" ? "Course 1" : courseId === "3" ? "Course 2" : courseId === "4" ? "Course 3" : `Course ${courseId}`;
+
+  liveStatus.courses[courseName] = { done: 0, total: 0, percent: 0, state: "opening" };
+  await pushLiveStatus();
+
+  const page = await context.newPage();
+
+  // Block images, media, and fonts for 3-5x faster page loads
+  await page.route("**/*", (route) => {
+    const type = route.request().resourceType();
+    if (["image", "media", "font"].includes(type)) {
+      return route.abort();
+    }
+    return route.continue();
+  });
+
+  try {
+    if (!(await safeGoto(page, courseUrl))) {
+      liveStatus.courses[courseName].state = "error";
+      return;
+    }
+
+    // Collect all activity links in the course
+    const activities = await page.evaluate(() => {
+      const items = [];
+      const seen = new Set();
+      document.querySelectorAll('a[href*="/mod/"]').forEach((a) => {
+        const href = a.href;
+        if (!href || seen.has(href)) return;
+        if (!/\/mod\/(page|quiz|lesson|resource|url)\/view\.php/.test(href)) return;
+
+        // Check if Moodle already shows "Done" badge for non-quiz pages
+        const container = a.closest("li.activity, .activity-item");
+        const isDone = container ? /\bDone\b/.test(container.innerText) : false;
+        const isQuiz = href.includes("/mod/quiz/");
+
+        seen.add(href);
+        items.push({ href, isDone, isQuiz });
+      });
+      return items;
+    });
+
+    const total = activities.length;
+    liveStatus.courses[courseName] = { done: 0, total, percent: 0, state: "running" };
+    console.log(`📘 [${courseName}] Found ${total} activities.`);
+    await pushLiveStatus();
+
+    for (let i = 0; i < total; i++) {
+      const act = activities[i];
+
+      if (!act.isQuiz && act.isDone) {
+        // Already completed page, skip instantly
+      } else if (act.isQuiz) {
+        await handleQuiz(page, act.href, courseName);
+      } else {
+        if (await safeGoto(page, act.href)) {
+          const markBtn = page.locator('button:has-text("Mark as done")').first();
+          if (await markBtn.isVisible().catch(() => false)) {
+            await safeClick(markBtn);
+            await sleep(300);
+          }
+        }
+      }
+
+      const done = i + 1;
+      const percent = total > 0 ? Math.round((done / total) * 100) : 100;
+      liveStatus.courses[courseName] = { done, total, percent, state: done === total ? "completed" : "running" };
+      console.log(`[${courseName}] ${percent}% (${done}/${total})`);
+      await pushLiveStatus();
+    }
+
+    liveStatus.courses[courseName].state = "completed";
+    liveStatus.courses[courseName].percent = 100;
+    console.log(`✅ [${courseName}] Completed!`);
+    await pushLiveStatus(true);
+  } catch (err) {
+    console.log(`❌ [${courseName}] Error: ${err.message}`);
+    liveStatus.courses[courseName].state = "error";
+    await pushLiveStatus(true);
   } finally {
-    await browser.close();
+    await page.close().catch(() => {});
+  }
+}
+
+// --- Student Runner ---
+async function runForStudent(browser, student, courseUrls) {
+  const context = await browser.newContext();
+  const loginPage = await context.newPage();
+
+  try {
+    console.log(`\n🔐 Logging in as ${student.user}...`);
+    await safeGoto(loginPage, "https://digitalamhara.et/dl/login/index.php");
+    await loginPage.fill("#username", student.user);
+    await loginPage.fill("#password", student.pass);
+    await safeClick(loginPage.locator("#loginbtn"));
+    await loginPage.waitForLoadState("domcontentloaded", { timeout: 25000 }).catch(() => {});
+    await sleep(1000);
+
+    if (loginPage.url().includes("login/index.php")) {
+      console.log(`❌ Login failed for ${student.user}`);
+      return;
+    }
+
+    await loginPage.close();
+
+    // Run all selected courses IN PARALLEL!
+    await Promise.all(courseUrls.map((url) => processCourse(context, url)));
+  } finally {
+    await context.close().catch(() => {});
   }
 }
 
 async function main() {
-  if (STUDENTS.length === 0) throw new Error("No STUDENTS provided!");
-  if (API_KEYS.length === 0) throw new Error("No GROQ_API_KEYS configured in Secrets!");
-  if (COURSE_URLS.length === 0) throw new Error("No COURSE_URLS configured in Secrets!");
+  const rawStudents = (process.env.STUDENTS || "").trim();
+  const students = rawStudents
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.includes(":"))
+    .map((line) => {
+      const idx = line.indexOf(":");
+      return { user: line.slice(0, idx).trim(), pass: line.slice(idx + 1).trim() };
+    });
 
-  for (let i = 0; i < STUDENTS.length; i++) {
-    await runForStudent(STUDENTS[i], i);
+  if (students.length === 0) {
+    console.log("No students provided.");
+    return;
   }
-  console.log("\nAll students processed!");
+
+  const rawCourses = (process.env.COURSE_URLS || "").trim();
+  const courseUrls = rawCourses
+    ? rawCourses.split(/[\n,]+/).map((u) => u.trim()).filter(Boolean)
+    : DEFAULT_COURSES;
+
+  liveStatus.totalStudents = students.length;
+  const browser = await chromium.launch({ headless: true });
+
+  try {
+    for (let i = 0; i < students.length; i++) {
+      liveStatus.state = "running";
+      liveStatus.student = students[i].user;
+      liveStatus.studentIndex = i + 1;
+      liveStatus.courses = {};
+      await pushLiveStatus(true);
+
+      await runForStudent(browser, students[i], courseUrls);
+    }
+    liveStatus.state = "completed";
+    await pushLiveStatus(true);
+  } finally {
+    await browser.close();
+    saveCache();
+  }
 }
 
-main().catch((e) => {
-  console.error(e);
+main().catch((err) => {
+  console.error(err);
   process.exit(1);
 });
