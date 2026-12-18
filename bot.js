@@ -387,7 +387,6 @@ async function handleQuiz(page, quizUrl, courseTag) {
 
         const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').first();
         if (await modalBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-          // Anti-Crash: noWaitAfter prevents TimeoutError when server is slow
           await safeClick(modalBtn, 15000);
           await page.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
           await sleep(1000);
@@ -435,7 +434,6 @@ async function processCourse(context, courseUrl) {
         if (!href || seen.has(href)) return;
         if (!/\/mod\/(page|quiz|lesson|resource|url)\/view\.php/.test(href)) return;
 
-        // Check if Moodle already shows "Done" badge for non-quiz pages
         const container = a.closest("li.activity, .activity-item");
         const isDone = container ? /\bDone\b/.test(container.innerText) : false;
         const isQuiz = href.includes("/mod/quiz/");
@@ -488,10 +486,18 @@ async function processCourse(context, courseUrl) {
   }
 }
 
-// --- Student Runner (Fixed Login Wait) ---
+// --- Student Runner (Anti-Timeout Login) ---
 async function runForStudent(browser, student, courseUrls) {
   const context = await browser.newContext();
   const loginPage = await context.newPage();
+
+  // Block images/media/fonts on login page too for faster redirect
+  await loginPage.route("**/*", (route) => {
+    if (["image", "media", "font"].includes(route.request().resourceType())) {
+      return route.abort();
+    }
+    return route.continue();
+  });
 
   try {
     console.log(`\n🔐 Logging in as ${student.user}...`);
@@ -499,15 +505,21 @@ async function runForStudent(browser, student, courseUrls) {
     await loginPage.fill("#username", student.user);
     await loginPage.fill("#password", student.pass);
 
-    // Wait up to 25 seconds for the site to redirect away from login/index.php
-    await Promise.all([
-      loginPage.waitForURL((url) => !url.toString().includes("login/index.php"), { timeout: 25000 }).catch(() => {}),
-      loginPage.locator("#loginbtn").click({ timeout: 15000 })
-    ]);
-    await loginPage.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
+    // Click with noWaitAfter so slow server never causes TimeoutError
+    await loginPage.locator("#loginbtn").click({ timeout: 20000, noWaitAfter: true });
+
+    // Wait up to 60 seconds for the site to redirect away from login/index.php
+    await loginPage
+      .waitForURL((url) => !url.toString().includes("login/index.php"), { timeout: 60000 })
+      .catch(() => {});
+    await loginPage.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
 
     if (loginPage.url().includes("login/index.php")) {
-      const errMsg = await loginPage.locator(".alert-danger, #loginerrormessage").first().innerText().catch(() => "Unknown reason (slow server or wrong credentials)");
+      const errMsg = await loginPage
+        .locator(".alert-danger, #loginerrormessage")
+        .first()
+        .innerText()
+        .catch(() => "Slow server or wrong credentials");
       console.log(`❌ Login failed for ${student.user}: ${errMsg.trim()}`);
       return;
     }
