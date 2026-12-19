@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - 4.4 Presentation Software",
+  "currentActivity": "Course 1 - Module 1 Knowledge Assessment",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "4.4 Presentation Software"
+      "currentActivity": "Module 1 Knowledge Assessment"
     }
   },
-  "updatedAt": "2026-12-19T14:35:30.491Z"
+  "updatedAt": "2026-12-19T14:38:00.217Z"
 }
