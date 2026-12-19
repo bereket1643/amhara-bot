@@ -3,8 +3,8 @@
   "student": "motta_sec730_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Module1 Session 1 Self-check",
+  "currentCourse": "Course 3",
+  "currentActivity": "Course 3 - 1.2 Importance of Digital Financing",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -17,7 +17,13 @@
       "total": 164,
       "percent": 4,
       "currentActivity": "Module1 Session 1 Self-check"
+    },
+    "Course 3": {
+      "done": 3,
+      "total": 121,
+      "percent": 2,
+      "currentActivity": "1.2 Importance of Digital Financing"
     }
   },
-  "updatedAt": "2026-12-19T16:23:09.028Z"
+  "updatedAt": "2026-12-19T16:25:11.259Z"
 }
