@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
 const cleanOpt = (s) => norm(s).replace(/^[a-z0-9][\.\)]\s+/i, "").trim();
 
-// --- Cache Management (Anti-Shuffle Text-Based) ---
+// --- Cache Management ---
 let cache = {};
 try {
   if (fs.existsSync(CACHE_FILE)) {
@@ -28,7 +28,7 @@ function saveCache() {
   } catch {}
 }
 
-// --- Live Status Reporter (updates status.json via GitHub API) ---
+// --- Live Status Reporter ---
 const liveStatus = {
   state: "starting",
   student: "",
@@ -79,7 +79,7 @@ async function pushLiveStatus(force = false) {
       })
     });
   } catch {
-    // Never crash bot if status update fails
+    // Never crash bot
   } finally {
     pushInFlight = false;
   }
@@ -94,7 +94,6 @@ const API_KEYS = (process.env.GROQ_API_KEYS || "")
 let keyIndex = 0;
 
 async function callProvider(key, prompt) {
-  // 1. Google Gemini (AIza... or AQ....)
   if (key.startsWith("AIza") || key.startsWith("AQ.")) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
     const res = await fetch(url, {
@@ -110,7 +109,6 @@ async function callProvider(key, prompt) {
     return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
   }
 
-  // 2. Groq (gsk_...)
   if (key.startsWith("gsk_")) {
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -130,7 +128,6 @@ async function callProvider(key, prompt) {
     return data?.choices?.[0]?.message?.content?.trim() || "";
   }
 
-  // 3. OpenRouter (sk-or-...)
   if (key.startsWith("sk-or-")) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
@@ -156,7 +153,7 @@ async function callProvider(key, prompt) {
 async function askAI(prompt) {
   if (API_KEYS.length === 0) throw new Error("No API keys found in GROQ_API_KEYS");
 
-  for (let attempt = 0; attempt < API_KEYS.length * 2; attempt++) {
+  for (let attempt = 0; attempt < API_KEYS.length * 3; attempt++) {
     const key = API_KEYS[keyIndex % API_KEYS.length];
     keyIndex++;
     try {
@@ -164,13 +161,13 @@ async function askAI(prompt) {
       if (ans) return ans;
     } catch (err) {
       console.log(`⚠️ API key #${((keyIndex - 1) % API_KEYS.length) + 1} failed (${err.message}), rotating...`);
-      await sleep(700);
+      await sleep(1500);
     }
   }
   throw new Error("All API keys exhausted");
 }
 
-// --- Safe Helpers (60s Timeout + Scroll + Mark Done) ---
+// --- Safe Helpers ---
 async function safeGoto(page, url) {
   for (let i = 0; i < 3; i++) {
     try {
@@ -178,7 +175,7 @@ async function safeGoto(page, url) {
       return true;
     } catch (err) {
       console.log(`⚠️ ገጹን መክፈት አልተቻለም ${url} (ሙከራ ${i + 1}/3): ${err.message}`);
-      await sleep(2000);
+      await sleep(2500);
     }
   }
   return false;
@@ -220,8 +217,8 @@ async function markActivityDone(page) {
   }
 }
 
-// --- Anti-Shuffle Question Solver ---
-async function solveQuestionsOnPage(page, courseTag) {
+// --- Question Solver (Supports bypassCache on retry) ---
+async function solveQuestionsOnPage(page, courseTag, bypassCache = false) {
   const questions = page.locator(".que");
   const qCount = await questions.count();
   if (qCount === 0) return;
@@ -248,12 +245,12 @@ async function solveQuestionsOnPage(page, courseTag) {
       const cacheKey = `v2_radio|${qKey}`;
       let chosenIdx = -1;
 
-      if (cache[cacheKey]) {
+      if (!bypassCache && cache[cacheKey]) {
         chosenIdx = options.findIndex((o) => o.clean === cache[cacheKey]);
       }
 
       if (chosenIdx === -1) {
-        const prompt = `Answer this multiple-choice question. Reply ONLY with the option index number (0 to ${options.length - 1}).\nQuestion: ${qTextRaw}\nOptions:\n${options.map((o) => `${o.idx}: ${o.raw}`).join("\n")}`;
+        const prompt = `You are an expert tutor. Answer this multiple-choice question accurately. Reply ONLY with the single option index number (0 to ${options.length - 1}).\nQuestion: ${qTextRaw}\nOptions:\n${options.map((o) => `${o.idx}: ${o.raw}`).join("\n")}`;
         const ans = await askAI(prompt).catch(() => "0");
         const m = ans.match(/\d+/);
         chosenIdx = m ? Math.min(parseInt(m[0], 10), options.length - 1) : 0;
@@ -283,7 +280,7 @@ async function solveQuestionsOnPage(page, courseTag) {
       const cacheKey = `v2_check|${qKey}`;
       let chosenIndices = [];
 
-      if (Array.isArray(cache[cacheKey])) {
+      if (!bypassCache && Array.isArray(cache[cacheKey])) {
         chosenIndices = options.filter((o) => cache[cacheKey].includes(o.clean)).map((o) => o.idx);
       }
 
@@ -326,7 +323,7 @@ async function solveQuestionsOnPage(page, courseTag) {
         const cacheKey = `v2_select|${qKey}|${norm(rowText).slice(0, 120)}`;
         let targetVal = "";
 
-        if (cache[cacheKey]) {
+        if (!bypassCache && cache[cacheKey]) {
           const found = validOpts.find((o) => o.clean === cache[cacheKey]);
           if (found) targetVal = found.val;
         }
@@ -350,7 +347,7 @@ async function solveQuestionsOnPage(page, courseTag) {
     const textInput = qEl.locator('input[type="text"], textarea').first();
     if ((await textInput.count()) > 0) {
       const cacheKey = `v2_text|${qKey}`;
-      let answerText = cache[cacheKey];
+      let answerText = !bypassCache ? cache[cacheKey] : null;
       if (!answerText) {
         const prompt = `Give a very short, exact answer (1 to 4 words max) for this question:\n${qTextRaw}`;
         answerText = (await askAI(prompt).catch(() => "yes")).replace(/["'\n]/g, "").trim();
@@ -363,79 +360,83 @@ async function solveQuestionsOnPage(page, courseTag) {
   console.log(`📝 [${courseTag}] Solved ${qCount} question(s)`);
 }
 
-// --- Quiz Handler (Waits for Slow Server, Never Skips) ---
-async function handleQuiz(page, courseTag) {
-  // Skip if already passed with high grade
-  const bodyText = await page.locator("body").innerText().catch(() => "");
-  const gradeMatch = bodyText.match(/(?:Highest grade|Final grade|Grade):\s*([\d.]+)\s*\/\s*([\d.]+)/i);
-  if (gradeMatch) {
-    const score = parseFloat(gradeMatch[1]);
-    const max = parseFloat(gradeMatch[2]);
-    if (max > 0 && score / max >= 0.7) {
-      console.log(`⏭️ [${courseTag}] Quiz already passed (${score}/${max})`);
-      return;
-    }
-  }
+// --- Quiz Handler (Aims for >= 70%, Retries up to 3x without bad cache) ---
+async function handleQuiz(page, quizUrl, courseTag) {
+  for (let attemptNum = 1; attemptNum <= 3; attemptNum++) {
+    if (!(await safeGoto(page, quizUrl))) return false;
+    await sleep(1500);
 
-  const startBtn = page.locator(
-    'button:has-text("Attempt quiz"), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt"), button:has-text("Re-attempt quiz"), input[value*="Attempt"], input[value*="Continue"]'
-  ).first();
-
-  if ((await startBtn.count()) === 0) return;
-
-  await safeClick(startBtn);
-  await sleep(1500);
-
-  // Confirm "Start attempt" modal if shown
-  const confirmStart = page.locator('.modal-dialog button:has-text("Start attempt"), input#id_submitbutton, input[value="Start attempt"]').first();
-  if (await confirmStart.isVisible().catch(() => false)) {
-    await safeClick(confirmStart);
-  }
-
-  // Wait up to 45s for slow server to open attempt.php
-  await page.waitForURL((u) => u.toString().includes("attempt.php") || u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
-  await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
-
-  // Loop through all quiz pages
-  for (let step = 0; step < 60; step++) {
-    const url = page.url();
-
-    if (url.includes("attempt.php")) {
-      await scrollToBottom(page);
-      await solveQuestionsOnPage(page, courseTag);
-      await sleep(500);
-
-      const nextBtn = page.locator('input[name="next"], button:has-text("Next page"), button:has-text("Finish attempt")').first();
-      if ((await nextBtn.count()) === 0) break;
-
-      const prevUrl = page.url();
-      await safeClick(nextBtn);
-      await page.waitForURL((u) => u.toString() !== prevUrl, { timeout: 45000 }).catch(() => {});
-      await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
-      await sleep(1500);
-    } else if (url.includes("summary.php")) {
-      const submitBtn = page.locator('button:has-text("Submit all and finish")').first();
-      if ((await submitBtn.count()) > 0) {
-        await safeClick(submitBtn);
-        await sleep(1500);
-
-        const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish"), .modal-footer button:has-text("Submit all and finish")').last();
-        if (await modalBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
-          await safeClick(modalBtn, 20000);
-          await page.waitForURL((u) => !u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
-          await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
-          await sleep(2000);
-          console.log(`✅ [${courseTag}] Quiz submitted!`);
-        }
+    const bodyText = await page.locator("body").innerText().catch(() => "");
+    const gradeMatch = bodyText.match(/(?:Highest grade|Final grade|Grade):\s*([\d.]+)\s*\/\s*([\d.]+)/i);
+    if (gradeMatch) {
+      const score = parseFloat(gradeMatch[1]);
+      const max = parseFloat(gradeMatch[2]);
+      if (max > 0 && score / max >= 0.7) {
+        console.log(`✅ [${courseTag}] Quiz passed (${score}/${max})`);
+        return true;
       }
-      break;
-    } else {
-      break;
+      console.log(`🔄 [${courseTag}] Score low (${score}/${max}), retrying fresh (Attempt ${attemptNum}/3)...`);
+    }
+
+    const startBtn = page.locator(
+      'button:has-text("Attempt quiz"), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt"), button:has-text("Re-attempt quiz"), input[value*="Attempt"], input[value*="Continue"]'
+    ).first();
+
+    if ((await startBtn.count()) === 0) return true;
+
+    await safeClick(startBtn);
+    await sleep(1500);
+
+    const confirmStart = page.locator('.modal-dialog button:has-text("Start attempt"), input#id_submitbutton, input[value="Start attempt"]').first();
+    if (await confirmStart.isVisible().catch(() => false)) {
+      await safeClick(confirmStart);
+    }
+
+    await page.waitForURL((u) => u.toString().includes("attempt.php") || u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
+    await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+
+    const bypassCache = attemptNum > 1;
+
+    for (let step = 0; step < 60; step++) {
+      const url = page.url();
+      if (url.includes("attempt.php")) {
+        await scrollToBottom(page);
+        await solveQuestionsOnPage(page, courseTag, bypassCache);
+        await sleep(500);
+
+        const nextBtn = page.locator('input[name="next"], button:has-text("Next page"), button:has-text("Finish attempt")').first();
+        if ((await nextBtn.count()) === 0) break;
+
+        const prevUrl = page.url();
+        await safeClick(nextBtn);
+        await page.waitForURL((u) => u.toString() !== prevUrl, { timeout: 45000 }).catch(() => {});
+        await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+        await sleep(1500);
+      } else if (url.includes("summary.php")) {
+        const submitBtn = page.locator('button:has-text("Submit all and finish")').first();
+        if ((await submitBtn.count()) > 0) {
+          await safeClick(submitBtn);
+          await sleep(1500);
+
+          const modalBtn = page.locator('.modal-dialog button:has-text("Submit all and finish"), .modal-footer button:has-text("Submit all and finish")').last();
+          if (await modalBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
+            await safeClick(modalBtn, 20000);
+            await page.waitForURL((u) => !u.toString().includes("summary.php"), { timeout: 45000 }).catch(() => {});
+            await page.waitForLoadState("domcontentloaded", { timeout: 30000 }).catch(() => {});
+            await sleep(2000);
+            console.log(`✅ [${courseTag}] Quiz submitted!`);
+          }
+        }
+        break;
+      } else {
+        break;
+      }
     }
   }
+  return true;
 }
 
-// --- Sequential Course Worker (Scroll + Mark Done + Next Activity Chain) ---
+// --- Reload-Based Course Worker (Unlocks Every Lock Step by Step) ---
 async function processCourse(context, courseUrl) {
   const idMatch = courseUrl.match(/id=(\d+)/);
   const courseId = idMatch ? idMatch[1] : courseUrl;
@@ -445,97 +446,77 @@ async function processCourse(context, courseUrl) {
   await pushLiveStatus();
 
   const page = await context.newPage();
-
-  // Block images, media, and fonts for faster loads
   await page.route("**/*", (route) => {
-    const type = route.request().resourceType();
-    if (["image", "media", "font"].includes(type)) {
-      return route.abort();
-    }
+    if (["image", "media", "font"].includes(route.request().resourceType())) return route.abort();
     return route.continue();
   });
 
   try {
-    if (!(await safeGoto(page, courseUrl))) {
-      liveStatus.courses[courseName].state = "error";
-      return;
-    }
-    await sleep(1500);
+    const processed = new Set();
 
-    // Count total activities for progress bar & find first activity link
-    const activities = await page.evaluate(() => {
-      const items = [];
-      const seen = new Set();
-      document.querySelectorAll('a[href*="/mod/"]').forEach((a) => {
-        const href = a.href;
-        if (!href || seen.has(href)) return;
-        if (!/\/mod\/(page|quiz|lesson|resource|url|hvp|h5pactivity)\/view\.php/.test(href)) return;
-        seen.add(href);
-        items.push(href);
+    for (let round = 0; round < 350; round++) {
+      if (!(await safeGoto(page, courseUrl))) {
+        liveStatus.courses[courseName].state = "error";
+        return;
+      }
+      await sleep(1500);
+
+      const activities = await page.evaluate(() => {
+        const items = [];
+        const seen = new Set();
+        document.querySelectorAll('a[href*="/mod/"]').forEach((a) => {
+          const href = a.href;
+          if (!href || seen.has(href)) return;
+          if (!/\/mod\/(page|quiz|lesson|resource|url|book|hvp|h5pactivity)\/view\.php/.test(href)) return;
+
+          const container = a.closest("li.activity, .activity-item");
+          const text = container ? container.innerText : "";
+          const isDone = /\bDone\b/.test(text);
+          const isLocked = /Not available unless|Restricted/i.test(text);
+          const isQuiz = href.includes("/mod/quiz/");
+
+          seen.add(href);
+          items.push({ href, isDone, isLocked, isQuiz });
+        });
+        return items;
       });
-      return items;
-    });
 
-    const total = activities.length;
-    if (total === 0) {
-      console.log(`⚠️ [${courseName}] No activities found (check enrolment).`);
-      liveStatus.courses[courseName] = { done: 0, total: 0, percent: 0, state: "error" };
-      await pushLiveStatus(true);
-      return;
-    }
-
-    liveStatus.courses[courseName] = { done: 0, total, percent: 0, state: "running" };
-    console.log(`📘 [${courseName}] Found ${total} activities. Starting sequential chain...`);
-    await pushLiveStatus();
-
-    const visited = new Set();
-    let currentUrl = activities[0];
-    let step = 0;
-
-    while (currentUrl && step < 300) {
-      if (visited.has(currentUrl)) {
-        const nextUnvisited = activities.find((u) => !visited.has(u));
-        if (!nextUnvisited) break;
-        currentUrl = nextUnvisited;
+      const total = activities.length;
+      if (total === 0) {
+        console.log(`⚠️ [${courseName}] No activities found (check enrolment).`);
+        liveStatus.courses[courseName] = { done: 0, total: 0, percent: 0, state: "error" };
+        await pushLiveStatus(true);
+        return;
       }
 
-      visited.add(currentUrl);
-      step++;
+      const doneCount = activities.filter((a) => a.isDone).length;
+      const percent = Math.round((doneCount / total) * 100);
 
-      if (await safeGoto(page, currentUrl)) {
-        await sleep(1200);
+      liveStatus.courses[courseName] = { done: doneCount, total, percent, state: "running" };
+      console.log(`[${courseName}] ${percent}% (${doneCount}/${total} Done)`);
+      await pushLiveStatus();
 
-        // 1. Scroll note/page to bottom & mark as done
-        await scrollToBottom(page);
-        await markActivityDone(page);
+      const nextAct = activities.find((a) => !a.isDone && !a.isLocked && !processed.has(a.href));
+      if (!nextAct) {
+        console.log(`✅ [${courseName}] All unlocked activities completed!`);
+        break;
+      }
 
-        // 2. If it's a Quiz / Self-Check, solve & submit completely
-        if (page.url().includes("/mod/quiz/")) {
-          await handleQuiz(page, courseName);
-        }
+      processed.add(nextAct.href);
 
-        // Update progress
-        const percent = Math.min(99, Math.round((step / Math.max(total, step)) * 100));
-        liveStatus.courses[courseName] = { done: step, total: Math.max(total, step), percent, state: "running" };
-        console.log(`[${courseName}] ${percent}% (${step}/${Math.max(total, step)})`);
-        await pushLiveStatus();
-
-        // 3. Follow "Next activity" link if available, else pick next unvisited activity
-        const nextLink = page.locator('#next-activity-link, .activity-navigation a[id*="next"]').first();
-        if ((await nextLink.count()) > 0) {
-          const href = await nextLink.getAttribute("href");
-          currentUrl = href ? new URL(href, page.url()).href : null;
-        } else {
-          currentUrl = activities.find((u) => !visited.has(u)) || null;
-        }
+      if (nextAct.isQuiz) {
+        await handleQuiz(page, nextAct.href, courseName);
       } else {
-        currentUrl = activities.find((u) => !visited.has(u)) || null;
+        if (await safeGoto(page, nextAct.href)) {
+          await sleep(1200);
+          await scrollToBottom(page);
+          await markActivityDone(page);
+        }
       }
     }
 
     liveStatus.courses[courseName].state = "completed";
     liveStatus.courses[courseName].percent = 100;
-    console.log(`✅ [${courseName}] Completed!`);
     await pushLiveStatus(true);
   } catch (err) {
     console.log(`❌ [${courseName}] Error: ${err.message}`);
@@ -546,7 +527,7 @@ async function processCourse(context, courseUrl) {
   }
 }
 
-// --- Student Runner (Anti-Timeout Login) ---
+// --- Student Runner (Sequential Courses to Prevent 429 & Server Overload) ---
 async function runForStudent(browser, student, courseUrls) {
   const context = await browser.newContext();
   const loginPage = await context.newPage();
@@ -581,11 +562,13 @@ async function runForStudent(browser, student, courseUrls) {
       return;
     }
 
-    console.log(`✅ Logged in as ${student.user}! Starting ${courseUrls.length} course(s)...`);
+    console.log(`✅ Logged in as ${student.user}! Starting ${courseUrls.length} course(s) one by one...`);
     await loginPage.close();
 
-    // Run all selected courses IN PARALLEL!
-    await Promise.all(courseUrls.map((url) => processCourse(context, url)));
+    // Run courses ONE BY ONE so server & API keys never overload
+    for (const url of courseUrls) {
+      await processCourse(context, url);
+    }
   } finally {
     await context.close().catch(() => {});
   }
