@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Module 1 Knowledge Assessment",
+  "currentActivity": "Course 1 - M2 Session 1 Self-check",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "Module 1 Knowledge Assessment"
+      "currentActivity": "M2 Session 1 Self-check"
     }
   },
-  "updatedAt": "2026-12-19T14:56:17.938Z"
+  "updatedAt": "2026-12-19T14:58:31.502Z"
 }
