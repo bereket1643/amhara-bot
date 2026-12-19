@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Overview",
+  "currentActivity": "Course 1 - Session 1 Practical Activity",
   "courses": {
     "Course 1": {
-      "done": 1,
+      "done": 3,
       "total": 3,
-      "percent": 33,
-      "currentActivity": "Overview"
+      "percent": 99,
+      "currentActivity": "Session 1 Practical Activity"
     }
   },
-  "updatedAt": "2026-12-19T14:29:05.440Z"
+  "updatedAt": "2026-12-19T14:31:07.886Z"
 }
