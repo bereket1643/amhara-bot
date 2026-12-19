@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Session 1: Overview",
+  "currentActivity": "Course 2 - 1.2 Common Local Connectivity Technologies",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 2": {
-      "done": 2,
+      "done": 4,
       "total": 164,
-      "percent": 1,
-      "currentActivity": "Session 1: Overview"
+      "percent": 2,
+      "currentActivity": "1.2 Common Local Connectivity Technologies"
     }
   },
-  "updatedAt": "2026-12-19T09:43:00.387Z"
+  "updatedAt": "2026-12-19T09:43:43.785Z"
 }
