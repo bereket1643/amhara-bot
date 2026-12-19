@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Session 2: Overview",
+  "currentActivity": "Course 1 - Session 3 Summary",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "Session 2: Overview"
+      "currentActivity": "Session 3 Summary"
     }
   },
-  "updatedAt": "2026-12-19T15:52:36.960Z"
+  "updatedAt": "2026-12-19T15:54:42.410Z"
 }
