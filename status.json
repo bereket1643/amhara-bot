@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3: በመጀመር ላይ...",
+  "currentActivity": "Course 3 - 1.1Basic concepts digital financing",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -19,11 +19,11 @@
       "currentActivity": "Module1 Session 2 Self-check"
     },
     "Course 3": {
-      "done": 0,
+      "done": 2,
       "total": 121,
-      "percent": 0,
-      "currentActivity": "በመጀመር ላይ..."
+      "percent": 2,
+      "currentActivity": "1.1Basic concepts digital financing"
     }
   },
-  "updatedAt": "2026-12-19T11:12:36.495Z"
+  "updatedAt": "2026-12-19T11:13:11.114Z"
 }
