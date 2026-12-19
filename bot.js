@@ -426,13 +426,17 @@ async function runForStudent(student, index) {
               continue;
             }
           }
-          // 4. Quiz Review ገጽ ላይ ከሆነ Finish review ንካ
+          // 4. Quiz Review ገጽ ላይ ከሆነ — የተደበቀ ቢሆንም በቀጥታ href ወስዶ ይሄዳል
           else if (url.includes("/mod/quiz/review.php")) {
             const finishReview = page.locator('a:has-text("Finish review")').first();
             if (await finishReview.count()) {
-              await finishReview.click({ noWaitAfter: true });
-              await page.waitForURL((u) => !u.toString().includes("/review.php"), { timeout: 90000 }).catch(() => {});
-              await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+              const finishHref = await finishReview.getAttribute("href");
+              if (finishHref) {
+                await page.goto(finishHref, { waitUntil: "domcontentloaded", timeout: 90000 });
+              } else {
+                await finishReview.evaluate((el) => el.click());
+                await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+              }
               continue;
             }
           }
