@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3: በመጀመር ላይ...",
+  "currentActivity": "Course 3 - Overview",
   "courses": {
     "Course 2": {
       "done": 1,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 3": {
-      "done": 0,
+      "done": 1,
       "total": 139,
-      "percent": 0,
-      "currentActivity": "በመጀመር ላይ..."
+      "percent": 1,
+      "currentActivity": "Overview"
     }
   },
-  "updatedAt": "2026-12-19T08:55:04.946Z"
+  "updatedAt": "2026-12-19T08:55:24.341Z"
 }
