@@ -29,6 +29,7 @@ const PARSED_COURSES = (process.env.COURSES || "")
   .map((c) => (c.startsWith("http") ? c : `https://digitalamhara.et/dl/course/view.php?id=${c}`));
 
 const COURSE_URLS = PARSED_COURSES.length > 0 ? PARSED_COURSES : DEFAULT_COURSES;
+const COURSE_NAMES = { "2": "Course 1", "3": "Course 2", "4": "Course 3" };
 
 const CACHE_FILE = "answers-cache.json";
 const STATUS_FILE = "status.json";
@@ -322,15 +323,17 @@ async function runForStudent(student, index) {
 
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
+  page.setDefaultTimeout(90000);
+  page.setDefaultNavigationTimeout(90000);
 
   try {
-    await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 90000 });
     await page.fill("#username", student.user);
     await page.fill("#password", student.pass);
 
-    await page.locator("#loginbtn").click({ noWaitAfter: true, timeout: 60000 });
+    await page.locator("#loginbtn").click({ noWaitAfter: true, timeout: 90000 });
     await page.waitForURL((url) => !url.toString().includes("/login/"), { timeout: 90000 }).catch(() => {});
-    await page.waitForLoadState("domcontentloaded", { timeout: 60000 }).catch(() => {});
+    await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
 
     if (page.url().includes("/login/")) {
       console.log(`❌ Login failed for ${student.user}. Skipping student.`);
@@ -343,17 +346,18 @@ async function runForStudent(student, index) {
     for (let cIdx = 0; cIdx < COURSE_URLS.length; cIdx++) {
       const courseUrl = COURSE_URLS[cIdx];
       const idMatch = courseUrl.match(/id=(\d+)/);
-      const courseKey = `Course ${idMatch ? idMatch[1] : cIdx + 1}`;
+      const courseKey = idMatch ? (COURSE_NAMES[idMatch[1]] || `Course ${idMatch[1]}`) : `Course ${cIdx + 1}`;
       console.log(`\n📘 Opening ${courseKey}: ${courseUrl}`);
       const quizRetries = {};
 
       try {
-        await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
+        await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
         await sleep(1500);
 
         const allActs = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]');
-        const totalActivities = await allActs.count();
-        if (!totalActivities) {
+        const openCount = await allActs.count();
+        const totalActivities = Math.max(await page.locator("li.activity").count(), openCount);
+        if (!openCount) {
           console.log("⚠️ No activities found in this course. Moving to next course...");
           continue;
         }
@@ -366,10 +370,10 @@ async function runForStudent(student, index) {
         const firstAct = allActs.first();
         const firstHref = await firstAct.getAttribute("href");
         if (firstHref) {
-          await page.goto(firstHref, { waitUntil: "domcontentloaded", timeout: 60000 });
+          await page.goto(firstHref, { waitUntil: "domcontentloaded", timeout: 90000 });
         } else {
           await firstAct.evaluate((el) => el.click());
-          await page.waitForLoadState("domcontentloaded");
+          await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
         }
 
         const visitedUrls = new Set();
@@ -404,7 +408,7 @@ async function runForStudent(student, index) {
           await scrollToBottom(page);
           const markDoneBtn = page.locator('button:has-text("Mark as done")').first();
           if (await markDoneBtn.count()) {
-            await markDoneBtn.click().catch(() => {});
+            await markDoneBtn.click({ noWaitAfter: true }).catch(() => {});
             await sleep(1500);
           }
 
@@ -414,9 +418,9 @@ async function runForStudent(student, index) {
             await solveQuizPage(page, bypass);
             const nextBtn = page.locator('input[name="next"], button[name="next"], .mod_quiz-next-nav').first();
             if (await nextBtn.count()) {
-              await nextBtn.click();
-              await page.waitForLoadState("domcontentloaded");
-              await sleep(1000);
+              await nextBtn.click({ noWaitAfter: true });
+              await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+              await sleep(2000);
               continue;
             }
           }
@@ -424,12 +428,14 @@ async function runForStudent(student, index) {
           else if (url.includes("/mod/quiz/summary.php")) {
             const submitBtn = page.locator('button:has-text("Submit all and finish"), input[value*="Submit all and finish"]').first();
             if (await submitBtn.count()) {
-              await submitBtn.click();
-              await sleep(1500);
-              const confirmBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').last();
-              if (await confirmBtn.count()) await confirmBtn.click();
-              await page.waitForLoadState("domcontentloaded");
+              await submitBtn.click({ noWaitAfter: true });
               await sleep(2000);
+              const confirmBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').last();
+              if (await confirmBtn.count()) {
+                await confirmBtn.click({ noWaitAfter: true });
+              }
+              await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+              await sleep(2500);
               continue;
             }
           }
@@ -437,9 +443,9 @@ async function runForStudent(student, index) {
           else if (url.includes("/mod/quiz/review.php")) {
             const finishReview = page.locator('a:has-text("Finish review")').first();
             if (await finishReview.count()) {
-              await finishReview.click();
-              await page.waitForLoadState("domcontentloaded");
-              await sleep(1500);
+              await finishReview.click({ noWaitAfter: true });
+              await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+              await sleep(2000);
               continue;
             }
           }
@@ -452,11 +458,14 @@ async function runForStudent(student, index) {
               ).first();
 
               if (await startBtn.count()) {
-                await startBtn.click();
-                await sleep(1500);
+                await startBtn.click({ noWaitAfter: true });
+                await sleep(2500);
                 const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
-                if (await modalStart.count()) await modalStart.click();
-                await page.waitForLoadState("domcontentloaded");
+                if (await modalStart.count()) {
+                  await modalStart.click({ noWaitAfter: true });
+                }
+                await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+                await sleep(2000);
                 continue;
               }
 
@@ -467,11 +476,14 @@ async function runForStudent(student, index) {
                   quizRetries[url] = tries + 1;
                   quizRetries["/mod/quiz/attempt.php"] = tries + 1;
                   console.log(`🔄 Quiz NOT passed! Retrying fresh (Try ${tries + 1}/10)...`);
-                  await reattemptBtn.click();
-                  await sleep(1500);
+                  await reattemptBtn.click({ noWaitAfter: true });
+                  await sleep(2500);
                   const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
-                  if (await modalStart.count()) await modalStart.click();
-                  await page.waitForLoadState("domcontentloaded");
+                  if (await modalStart.count()) {
+                    await modalStart.click({ noWaitAfter: true });
+                  }
+                  await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+                  await sleep(2000);
                   continue;
                 } else {
                   console.log(`⛔ Quiz stuck after 10 tries (likely broken). Moving to next course.`);
@@ -488,7 +500,7 @@ async function runForStudent(student, index) {
           // 6. ወደ ቀጣዩ Activity ሂድ (ቁልፍ ካልተከፈተ Reload አድርጎ ይሞክራል)
           let nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           if (!(await nextAct.count())) {
-            await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {});
+            await page.reload({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {});
             await sleep(2000);
             nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           }
@@ -496,10 +508,10 @@ async function runForStudent(student, index) {
           if (await nextAct.count()) {
             const nextHref = await nextAct.getAttribute("href");
             if (nextHref) {
-              await page.goto(nextHref, { waitUntil: "domcontentloaded", timeout: 60000 });
+              await page.goto(nextHref, { waitUntil: "domcontentloaded", timeout: 90000 });
             } else {
               await nextAct.evaluate((el) => el.click());
-              await page.waitForLoadState("domcontentloaded");
+              await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
             }
           } else {
             console.log(`✅ ${courseKey} finished for ${student.user}!`);
