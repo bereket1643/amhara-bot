@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3 - Overview",
+  "currentActivity": "Course 3 - Session 2 summary",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -19,11 +19,11 @@
       "currentActivity": "Module One Session 3 Self check"
     },
     "Course 3": {
-      "done": 1,
+      "done": 8,
       "total": 121,
-      "percent": 1,
-      "currentActivity": "Overview"
+      "percent": 7,
+      "currentActivity": "Session 2 summary"
     }
   },
-  "updatedAt": "2026-12-19T13:28:29.796Z"
+  "updatedAt": "2026-12-19T13:30:31.692Z"
 }
