@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3 - Session 1: Overview",
+  "currentActivity": "Course 3 - 1.1 Working with nearby devices",
   "courses": {
     "Course 2": {
       "done": 1,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 3": {
-      "done": 2,
+      "done": 3,
       "total": 139,
-      "percent": 1,
-      "currentActivity": "Session 1: Overview"
+      "percent": 2,
+      "currentActivity": "1.1 Working with nearby devices"
     }
   },
-  "updatedAt": "2026-12-19T08:55:47.625Z"
+  "updatedAt": "2026-12-19T08:56:12.876Z"
 }
