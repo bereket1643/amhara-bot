@@ -3,15 +3,21 @@
   "student": "motta_sec730_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - M1 Session 1 Self Check",
+  "currentCourse": "Course 2",
+  "currentActivity": "Course 2 - 1.1 Working with nearby devices",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
       "currentActivity": "M1 Session 1 Self Check"
+    },
+    "Course 2": {
+      "done": 3,
+      "total": 164,
+      "percent": 2,
+      "currentActivity": "1.1 Working with nearby devices"
     }
   },
-  "updatedAt": "2026-12-19T16:19:04.291Z"
+  "updatedAt": "2026-12-19T16:21:07.453Z"
 }
