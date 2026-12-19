@@ -253,7 +253,7 @@ async function solveQuizPage(page, bypassCache = false) {
   }
 }
 
-// ኩዊዙ ማለፉን (>50% ወይም Done) ማረጋገጫ
+// ኩዊዙ ማለፉን (ከ50% በላይ ወይም Done) ማረጋገጫ
 async function checkQuizPassed(page) {
   const text = (await page.locator("#region-main").innerText().catch(() => "")).toLowerCase();
   if (text.includes("done: receive a passing grade") || text.includes("done: receive a grade")) {
@@ -368,7 +368,7 @@ async function runForStudent(student, index) {
               if (await startBtn.count()) {
                 await startBtn.click();
                 await sleep(1500);
-                const modalStart = page.locator('.modal-dialog button:has-text("Start attempt")').first();
+                const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
                 if (await modalStart.count()) await modalStart.click();
                 await page.waitForLoadState("domcontentloaded");
                 continue;
@@ -383,7 +383,7 @@ async function runForStudent(student, index) {
                   console.log(`🔄 Quiz NOT passed! Retrying fresh (Try ${tries + 1}/10)...`);
                   await reattemptBtn.click();
                   await sleep(1500);
-                  const modalStart = page.locator('.modal-dialog button:has-text("Start attempt")').first();
+                  const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
                   if (await modalStart.count()) await modalStart.click();
                   await page.waitForLoadState("domcontentloaded");
                   continue;
