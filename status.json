@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 4",
-  "currentActivity": "Course 4: በመጀመር ላይ...",
+  "currentActivity": "Course 4 - Course 3: Advanced Digital Literacy",
   "courses": {
     "Course 2": {
       "done": 1,
@@ -19,11 +19,11 @@
       "currentActivity": "Module1 Session 1 Self-check"
     },
     "Course 4": {
-      "done": 0,
+      "done": 1,
       "total": 121,
-      "percent": 0,
-      "currentActivity": "በመጀመር ላይ..."
+      "percent": 1,
+      "currentActivity": "Course 3: Advanced Digital Literacy"
     }
   },
-  "updatedAt": "2026-12-19T08:58:42.895Z"
+  "updatedAt": "2026-12-19T08:59:04.689Z"
 }
