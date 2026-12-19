@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - 2.2 Formatting Page Numbers, Tables, and Objects",
+  "currentActivity": "Course 2 - 3.3 Data Sorting, Filtering, and Formatting",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -13,11 +13,11 @@
       "currentActivity": "M2 Session 2 Self-check"
     },
     "Course 2": {
-      "done": 11,
+      "done": 21,
       "total": 164,
-      "percent": 7,
-      "currentActivity": "2.2 Formatting Page Numbers, Tables, and Objects"
+      "percent": 13,
+      "currentActivity": "3.3 Data Sorting, Filtering, and Formatting"
     }
   },
-  "updatedAt": "2026-12-19T15:13:43.924Z"
+  "updatedAt": "2026-12-19T15:15:59.062Z"
 }
