@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - 2.1. Switching a Computer On/Off",
+  "currentActivity": "Course 1 - Session 2 Summary",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "2.1. Switching a Computer On/Off"
+      "currentActivity": "Session 2 Summary"
     }
   },
-  "updatedAt": "2026-12-19T10:29:25.628Z"
+  "updatedAt": "2026-12-19T10:30:06.745Z"
 }
