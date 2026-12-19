@@ -1,9 +1,9 @@
 {
-  "state": "running",
+  "state": "completed",
   "student": "motta_sec321_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "updatedAt": "2026-12-19T02:01:09.321Z",
+  "updatedAt": "2026-12-19T02:01:10.551Z",
   "courses": {
     "Course 3": {
       "done": 0,
