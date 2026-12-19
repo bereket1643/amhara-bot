@@ -60,20 +60,21 @@ function saveCache() {
 
 function pushLiveStatus(force = false) {
   const now = Date.now();
-  if (!force && now - lastPushTime < 15000) return;
+  if (!force && now - lastPushTime < 30000) return;
   lastPushTime = now;
 
   try {
     liveState.updatedAt = new Date().toISOString();
     fs.writeFileSync(STATUS_FILE, JSON.stringify(liveState, null, 2));
 
-    execSync('git config user.name "github-actions[bot]"', { stdio: "ignore" });
-    execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { stdio: "ignore" });
-    execSync(`git add ${STATUS_FILE}`, { stdio: "ignore" });
-    execSync('git commit -m "chore: update live status [skip ci]"', { stdio: "ignore" });
-    execSync("git push", { stdio: "ignore" });
+    const opts = { stdio: "ignore", timeout: 8000 };
+    execSync('git config user.name "github-actions[bot]"', opts);
+    execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', opts);
+    execSync(`git add ${STATUS_FILE}`, opts);
+    execSync('git commit -m "chore: update live status [skip ci]"', opts);
+    execSync("git push", opts);
   } catch (_) {
-    // ጊት push ባይሳካ ቦቱ እንዳይቆም በጸጥታ ይቀጥላል
+    // ጊት push ባይሳካ ቦቱን ሳያዘገይ በጸጥታ ይቀጥላል
   }
 }
 
@@ -311,6 +312,27 @@ async function checkQuizPassed(page) {
   return false;
 }
 
+async function clickStartAndWait(page, btn) {
+  await btn.click({ noWaitAfter: true, timeout: 90000 });
+  const modalStart = page.locator(
+    '.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton'
+  ).first();
+
+  // የTime limit ሳጥን ካለ ወይም ቀጥታ ወደ attempt.php ከገባ ይጠብቃል
+  for (let i = 0; i < 6; i++) {
+    if (page.url().includes("/mod/quiz/attempt.php")) break;
+    if (await modalStart.isVisible().catch(() => false)) {
+      await modalStart.click({ noWaitAfter: true, timeout: 90000 });
+      break;
+    }
+    await sleep(600);
+  }
+
+  await page.waitForURL((u) => u.toString().includes("/mod/quiz/attempt.php"), { timeout: 90000 }).catch(() => {});
+  await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
+  await sleep(1500);
+}
+
 async function runForStudent(student, index) {
   console.log(`\n========== STUDENT ${index + 1}/${STUDENTS.length}: ${student.user} ==========`);
   liveState.status = "running";
@@ -354,7 +376,7 @@ async function runForStudent(student, index) {
         await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
         await sleep(1500);
 
-        const allActs = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]');
+        const allActs = page.locator('li.activity a[href*="/mod/"][href*="/view.php"]');
         const openCount = await allActs.count();
         const totalActivities = Math.max(await page.locator("li.activity").count(), openCount);
         if (!openCount) {
@@ -367,12 +389,11 @@ async function runForStudent(student, index) {
         liveState.currentActivity = `${courseKey}: በመጀመር ላይ...`;
         pushLiveStatus(true);
 
-        const firstAct = allActs.first();
-        const firstHref = await firstAct.getAttribute("href");
+        const firstHref = await allActs.first().getAttribute("href");
         if (firstHref) {
           await page.goto(firstHref, { waitUntil: "domcontentloaded", timeout: 90000 });
         } else {
-          await firstAct.evaluate((el) => el.click());
+          await allActs.first().evaluate((el) => el.click());
           await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
         }
 
@@ -419,8 +440,9 @@ async function runForStudent(student, index) {
             const nextBtn = page.locator('input[name="next"], button[name="next"], .mod_quiz-next-nav').first();
             if (await nextBtn.count()) {
               await nextBtn.click({ noWaitAfter: true });
+              await page.waitForURL((u) => u.toString() !== url, { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(2000);
+              await sleep(1500);
               continue;
             }
           }
@@ -434,8 +456,9 @@ async function runForStudent(student, index) {
               if (await confirmBtn.count()) {
                 await confirmBtn.click({ noWaitAfter: true });
               }
+              await page.waitForURL((u) => !u.toString().includes("/summary.php"), { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(2500);
+              await sleep(2000);
               continue;
             }
           }
@@ -444,8 +467,9 @@ async function runForStudent(student, index) {
             const finishReview = page.locator('a:has-text("Finish review")').first();
             if (await finishReview.count()) {
               await finishReview.click({ noWaitAfter: true });
+              await page.waitForURL((u) => !u.toString().includes("/review.php"), { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(2000);
+              await sleep(1500);
               continue;
             }
           }
@@ -458,14 +482,7 @@ async function runForStudent(student, index) {
               ).first();
 
               if (await startBtn.count()) {
-                await startBtn.click({ noWaitAfter: true });
-                await sleep(2500);
-                const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
-                if (await modalStart.count()) {
-                  await modalStart.click({ noWaitAfter: true });
-                }
-                await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-                await sleep(2000);
+                await clickStartAndWait(page, startBtn);
                 continue;
               }
 
@@ -476,14 +493,7 @@ async function runForStudent(student, index) {
                   quizRetries[url] = tries + 1;
                   quizRetries["/mod/quiz/attempt.php"] = tries + 1;
                   console.log(`🔄 Quiz NOT passed! Retrying fresh (Try ${tries + 1}/10)...`);
-                  await reattemptBtn.click({ noWaitAfter: true });
-                  await sleep(2500);
-                  const modalStart = page.locator('.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton').first();
-                  if (await modalStart.count()) {
-                    await modalStart.click({ noWaitAfter: true });
-                  }
-                  await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-                  await sleep(2000);
+                  await clickStartAndWait(page, reattemptBtn);
                   continue;
                 } else {
                   console.log(`⛔ Quiz stuck after 10 tries (likely broken). Moving to next course.`);
@@ -494,10 +504,10 @@ async function runForStudent(student, index) {
               console.log("✅ Quiz passed! Proceeding to next activity...");
             }
           } else {
-            await sleep(2000);
+            await sleep(1500);
           }
 
-          // 6. ወደ ቀጣዩ Activity ሂድ (ቁልፍ ካልተከፈተ Reload አድርጎ ይሞክራል)
+          // 6. ወደ ቀጣዩ Activity ሂድ
           let nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           if (!(await nextAct.count())) {
             await page.reload({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {});
@@ -524,7 +534,7 @@ async function runForStudent(student, index) {
             pushLiveStatus(true);
             break;
           }
-          await sleep(1200);
+          await sleep(1000);
         }
       } catch (courseErr) {
         console.log(`⚠️ Course error (${courseErr.message}). Moving to next course...`);
