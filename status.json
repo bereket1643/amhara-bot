@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3 - 1.2 Common Local Connectivity Technologies",
+  "currentActivity": "Course 3 - 1.3 Digital Device Configuration",
   "courses": {
     "Course 2": {
       "done": 1,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 3": {
-      "done": 4,
+      "done": 5,
       "total": 139,
-      "percent": 3,
-      "currentActivity": "1.2 Common Local Connectivity Technologies"
+      "percent": 4,
+      "currentActivity": "1.3 Digital Device Configuration"
     }
   },
-  "updatedAt": "2026-12-19T08:56:36.163Z"
+  "updatedAt": "2026-12-19T08:56:58.218Z"
 }
