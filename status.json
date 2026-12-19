@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Session 1 Practical Activity",
+  "currentActivity": "Course 1 - 3.1 Common sources for downloading and installing applications",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "Session 1 Practical Activity"
+      "currentActivity": "3.1 Common sources for downloading and installing applications"
     }
   },
-  "updatedAt": "2026-12-19T12:18:31.965Z"
+  "updatedAt": "2026-12-19T12:20:36.901Z"
 }
