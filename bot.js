@@ -109,7 +109,7 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
         let res, data, text;
         if (apiKey.startsWith("AIza") || apiKey.startsWith("AQ.")) {
           res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -129,7 +129,7 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
               Authorization: `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: "llama-3.1-8b-instant",
               temperature: 0,
               messages: [
                 {
