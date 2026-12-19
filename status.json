@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Session 4 Summary",
+  "currentActivity": "Course 1 - 1.3: Creating Files and Folders",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "Session 4 Summary"
+      "currentActivity": "1.3: Creating Files and Folders"
     }
   },
-  "updatedAt": "2026-12-19T15:56:44.835Z"
+  "updatedAt": "2026-12-19T15:58:48.865Z"
 }
