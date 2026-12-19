@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3 - 1.1Basic concepts digital financing",
+  "currentActivity": "Course 3 - Session 1 Summary",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -19,11 +19,11 @@
       "currentActivity": "Module1 Session 2 Self-check"
     },
     "Course 3": {
-      "done": 2,
+      "done": 4,
       "total": 121,
-      "percent": 2,
-      "currentActivity": "1.1Basic concepts digital financing"
+      "percent": 3,
+      "currentActivity": "Session 1 Summary"
     }
   },
-  "updatedAt": "2026-12-19T11:13:11.114Z"
+  "updatedAt": "2026-12-19T11:13:55.074Z"
 }
