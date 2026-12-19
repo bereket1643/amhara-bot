@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 3",
-  "currentActivity": "Course 3 - 1.3 Digital Device Configuration",
+  "currentActivity": "Course 3 - Session 1 Summary",
   "courses": {
     "Course 2": {
       "done": 1,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 3": {
-      "done": 5,
+      "done": 6,
       "total": 139,
       "percent": 4,
-      "currentActivity": "1.3 Digital Device Configuration"
+      "currentActivity": "Session 1 Summary"
     }
   },
-  "updatedAt": "2026-12-19T08:56:58.218Z"
+  "updatedAt": "2026-12-19T08:57:20.654Z"
 }
