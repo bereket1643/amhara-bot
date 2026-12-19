@@ -4,14 +4,14 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - M2 Session 1 Self-check",
+  "currentActivity": "Course 1 - M2 Session 2 Self-check",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "M2 Session 1 Self-check"
+      "currentActivity": "M2 Session 2 Self-check"
     }
   },
-  "updatedAt": "2026-12-19T15:05:10.050Z"
+  "updatedAt": "2026-12-19T15:07:18.717Z"
 }
