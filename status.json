@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Session 1 Practical Activity 1",
+  "currentActivity": "Course 2 - 2.1 Use Styles and Themes",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 2 Self Check"
     },
     "Course 2": {
-      "done": 8,
+      "done": 10,
       "total": 164,
-      "percent": 5,
-      "currentActivity": "Session 1 Practical Activity 1"
+      "percent": 6,
+      "currentActivity": "2.1 Use Styles and Themes"
     }
   },
-  "updatedAt": "2026-12-19T10:55:49.953Z"
+  "updatedAt": "2026-12-19T10:56:34.089Z"
 }
