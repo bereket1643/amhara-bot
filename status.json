@@ -3,8 +3,8 @@
   "student": "motta_sec985_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Module1 Session 2 Self-check",
+  "currentCourse": "Course 3",
+  "currentActivity": "Course 3: በመጀመር ላይ...",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -17,7 +17,13 @@
       "total": 164,
       "percent": 10,
       "currentActivity": "Module1 Session 2 Self-check"
+    },
+    "Course 3": {
+      "done": 0,
+      "total": 121,
+      "percent": 0,
+      "currentActivity": "በመጀመር ላይ..."
     }
   },
-  "updatedAt": "2026-12-19T11:10:42.751Z"
+  "updatedAt": "2026-12-19T11:12:36.495Z"
 }
