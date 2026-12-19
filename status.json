@@ -3,8 +3,8 @@
   "student": "motta_sec985_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Module One Session 3 Self check",
+  "currentCourse": "Course 3",
+  "currentActivity": "Course 3 - Overview",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -17,7 +17,13 @@
       "total": 164,
       "percent": 15,
       "currentActivity": "Module One Session 3 Self check"
+    },
+    "Course 3": {
+      "done": 1,
+      "total": 121,
+      "percent": 1,
+      "currentActivity": "Overview"
     }
   },
-  "updatedAt": "2026-12-19T13:25:37.874Z"
+  "updatedAt": "2026-12-19T13:28:29.796Z"
 }
