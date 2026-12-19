@@ -1,4 +1,5 @@
 const { chromium } = require("playwright");
+const { execSync } = require("child_process");
 const fs = require("fs");
 
 const STUDENTS = (process.env.STUDENTS || "")
@@ -15,22 +16,64 @@ const API_KEYS = (process.env.GROQ_API_KEYS || "")
   .map((k) => k.trim())
   .filter((k) => k.length > 10);
 
-const COURSE_URLS = [
+const DEFAULT_COURSES = [
   "https://digitalamhara.et/dl/course/view.php?id=2",
   "https://digitalamhara.et/dl/course/view.php?id=3",
   "https://digitalamhara.et/dl/course/view.php?id=4"
 ];
 
+const PARSED_COURSES = (process.env.COURSES || "")
+  .split(/[\n,\s]+/)
+  .map((c) => c.trim())
+  .filter(Boolean)
+  .map((c) => (c.startsWith("http") ? c : `https://digitalamhara.et/dl/course/view.php?id=${c}`));
+
+const COURSE_URLS = PARSED_COURSES.length > 0 ? PARSED_COURSES : DEFAULT_COURSES;
+
 const CACHE_FILE = "answers-cache.json";
+const STATUS_FILE = "status.json";
+
 let answerCache = fs.existsSync(CACHE_FILE)
   ? JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"))
   : {};
 
 let currentKeyIdx = 0;
+let lastPushTime = 0;
+
+const liveState = {
+  status: "running",
+  student: "",
+  studentIndex: 0,
+  totalStudents: STUDENTS.length,
+  currentCourse: "",
+  currentActivity: "በመጀመር ላይ...",
+  courses: {},
+  updatedAt: new Date().toISOString()
+};
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function saveCache() {
   fs.writeFileSync(CACHE_FILE, JSON.stringify(answerCache, null, 2));
+}
+
+function pushLiveStatus(force = false) {
+  const now = Date.now();
+  if (!force && now - lastPushTime < 15000) return;
+  lastPushTime = now;
+
+  try {
+    liveState.updatedAt = new Date().toISOString();
+    fs.writeFileSync(STATUS_FILE, JSON.stringify(liveState, null, 2));
+
+    execSync('git config user.name "github-actions[bot]"', { stdio: "ignore" });
+    execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { stdio: "ignore" });
+    execSync(`git add ${STATUS_FILE}`, { stdio: "ignore" });
+    execSync('git commit -m "chore: update live status [skip ci]"', { stdio: "ignore" });
+    execSync("git push", { stdio: "ignore" });
+  } catch (_) {
+    // ጊት push ባይሳካ ቦቱ እንዳይቆም በጸጥታ ይቀጥላል
+  }
 }
 
 async function scrollToBottom(page) {
@@ -253,7 +296,6 @@ async function solveQuizPage(page, bypassCache = false) {
   }
 }
 
-// ኩዊዙ ማለፉን (ከ50% በላይ ወይም Done) ማረጋገጫ
 async function checkQuizPassed(page) {
   const text = (await page.locator("#region-main").innerText().catch(() => "")).toLowerCase();
   if (text.includes("done: receive a passing grade") || text.includes("done: receive a grade")) {
@@ -270,6 +312,14 @@ async function checkQuizPassed(page) {
 
 async function runForStudent(student, index) {
   console.log(`\n========== STUDENT ${index + 1}/${STUDENTS.length}: ${student.user} ==========`);
+  liveState.status = "running";
+  liveState.student = student.user;
+  liveState.studentIndex = index + 1;
+  liveState.totalStudents = STUDENTS.length;
+  liveState.courses = {};
+  liveState.currentActivity = "በመግባት ላይ (Logging in)...";
+  pushLiveStatus(true);
+
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
 
@@ -284,24 +334,36 @@ async function runForStudent(student, index) {
 
     if (page.url().includes("/login/")) {
       console.log(`❌ Login failed for ${student.user}. Skipping student.`);
+      liveState.currentActivity = "Login አልተሳካም";
+      pushLiveStatus(true);
       return;
     }
     console.log("✅ Logged in successfully!");
 
-    for (const courseUrl of COURSE_URLS) {
-      console.log(`\n📘 Opening course: ${courseUrl}`);
+    for (let cIdx = 0; cIdx < COURSE_URLS.length; cIdx++) {
+      const courseUrl = COURSE_URLS[cIdx];
+      const idMatch = courseUrl.match(/id=(\d+)/);
+      const courseKey = `Course ${idMatch ? idMatch[1] : cIdx + 1}`;
+      console.log(`\n📘 Opening ${courseKey}: ${courseUrl}`);
       const quizRetries = {};
 
       try {
         await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
         await sleep(1500);
 
-        const firstAct = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]').first();
-        if (!(await firstAct.count())) {
+        const allActs = page.locator('li.activity a.aalink[href*="/mod/"], a[href*="/mod/quiz/"], a[href*="/mod/page/"]');
+        const totalActivities = await allActs.count();
+        if (!totalActivities) {
           console.log("⚠️ No activities found in this course. Moving to next course...");
           continue;
         }
 
+        liveState.currentCourse = courseKey;
+        liveState.courses[courseKey] = { done: 0, total: totalActivities, percent: 0, currentActivity: "በመጀመር ላይ..." };
+        liveState.currentActivity = `${courseKey}: በመጀመር ላይ...`;
+        pushLiveStatus(true);
+
+        const firstAct = allActs.first();
         const firstHref = await firstAct.getAttribute("href");
         if (firstHref) {
           await page.goto(firstHref, { waitUntil: "domcontentloaded", timeout: 60000 });
@@ -310,9 +372,33 @@ async function runForStudent(student, index) {
           await page.waitForLoadState("domcontentloaded");
         }
 
+        const visitedUrls = new Set();
+
         for (let step = 0; step < 1000; step++) {
           const url = page.url();
-          console.log(`[Step ${step + 1}] ${url}`);
+          const baseUrl = url.split("&forceview")[0];
+          if (!url.includes("/mod/quiz/attempt.php") && !url.includes("/mod/quiz/summary.php") && !url.includes("/mod/quiz/review.php")) {
+            visitedUrls.add(baseUrl);
+          }
+
+          const title = (
+            await page.locator("h1, .page-header-headings h1, #region-main h2").first().innerText().catch(() => "")
+          ).trim().replace(/\s+/g, " ") || `Step ${step + 1}`;
+
+          const doneCount = Math.min(visitedUrls.size, totalActivities);
+          const percent = totalActivities > 0 ? Math.min(99, Math.round((doneCount / totalActivities) * 100)) : 0;
+
+          liveState.currentCourse = courseKey;
+          liveState.currentActivity = `${courseKey} - ${title}`;
+          liveState.courses[courseKey] = {
+            done: doneCount,
+            total: totalActivities,
+            percent,
+            currentActivity: title
+          };
+          pushLiveStatus(false);
+
+          console.log(`[Step ${step + 1}] (${percent}%) ${title} | ${url}`);
 
           // 1. ገጹን እስከ ታች ስክሮል አድርግና Mark as done ካለ ንካ
           await scrollToBottom(page);
@@ -416,7 +502,14 @@ async function runForStudent(student, index) {
               await page.waitForLoadState("domcontentloaded");
             }
           } else {
-            console.log(`✅ Course finished for ${student.user}!`);
+            console.log(`✅ ${courseKey} finished for ${student.user}!`);
+            liveState.courses[courseKey] = {
+              done: totalActivities,
+              total: totalActivities,
+              percent: 100,
+              currentActivity: "ተጠናቋል ✓"
+            };
+            pushLiveStatus(true);
             break;
           }
           await sleep(1200);
@@ -434,10 +527,20 @@ async function main() {
   if (STUDENTS.length === 0) throw new Error("No STUDENTS provided!");
   if (API_KEYS.length === 0) throw new Error("No GROQ_API_KEYS configured in Secrets!");
 
-  for (let i = 0; i < STUDENTS.length; i++) {
-    await runForStudent(STUDENTS[i], i);
+  try {
+    for (let i = 0; i < STUDENTS.length; i++) {
+      await runForStudent(STUDENTS[i], i);
+    }
+    liveState.status = "done";
+    liveState.currentActivity = "ሁሉም ተጠናቋል ✓";
+    pushLiveStatus(true);
+    console.log("\n🎉 All students processed!");
+  } catch (err) {
+    liveState.status = "error";
+    liveState.currentActivity = `ችግር: ${err.message}`;
+    pushLiveStatus(true);
+    throw err;
   }
-  console.log("\n🎉 All students processed!");
 }
 
 main().catch((e) => {
