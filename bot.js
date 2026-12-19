@@ -40,6 +40,7 @@ let answerCache = fs.existsSync(CACHE_FILE)
 
 let currentKeyIdx = 0;
 let lastPushTime = 0;
+let detectedGroqModel = null;
 
 const liveState = {
   status: "running",
@@ -60,44 +61,47 @@ function saveCache() {
 
 function pushLiveStatus(force = false) {
   const now = Date.now();
-  if (!force && now - lastPushTime < 30000) return;
+  if (!force && now - lastPushTime < 120000) return;
   lastPushTime = now;
 
   try {
     liveState.updatedAt = new Date().toISOString();
     fs.writeFileSync(STATUS_FILE, JSON.stringify(liveState, null, 2));
-
-    const opts = { stdio: "ignore", timeout: 8000 };
+    const opts = { stdio: "ignore", timeout: 6000 };
     execSync('git config user.name "github-actions[bot]"', opts);
     execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', opts);
     execSync(`git add ${STATUS_FILE}`, opts);
     execSync('git commit -m "chore: update live status [skip ci]"', opts);
     execSync("git push", opts);
-  } catch (_) {
-    // ጊት push ባይሳካ ቦቱን ሳያዘገይ በጸጥታ ይቀጥላል
-  }
+  } catch (_) {}
 }
 
-async function scrollToBottom(page) {
-  await page.evaluate(async () => {
-    await new Promise((resolve) => {
-      let totalHeight = 0;
-      const timer = setInterval(() => {
-        window.scrollBy(0, 450);
-        totalHeight += 450;
-        if (totalHeight >= document.body.scrollHeight - window.innerHeight || totalHeight > 25000) {
-          clearInterval(timer);
-          resolve();
-        }
-      }, 120);
+async function getGroqModel(apiKey) {
+  if (detectedGroqModel) return detectedGroqModel;
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${apiKey}` }
     });
-  }).catch(() => {});
-  await sleep(1000);
+    const data = await res.json();
+    const models = (data.data || [])
+      .map((m) => m.id)
+      .filter((id) => !/whisper|tts|guard|vision|prompt/i.test(id));
+    const preferred =
+      models.find((id) => /llama-3\.3|llama-3\.1|llama3/i.test(id)) ||
+      models.find((id) => /qwen|gemma|mixtral/i.test(id)) ||
+      models[0];
+    if (preferred) {
+      detectedGroqModel = preferred;
+      console.log(`  [GROQ] Auto-selected model: ${detectedGroqModel}`);
+      return detectedGroqModel;
+    }
+  } catch (_) {}
+  return "llama-3.3-70b-versatile";
 }
 
-async function askAI(cacheKey, prompt, bypassCache = false) {
-  if (!bypassCache && answerCache[cacheKey]) {
-    console.log("  [CACHE HIT] Used saved answer (0 API calls)");
+async function askAI(cacheKey, prompt) {
+  if (answerCache[cacheKey]) {
+    console.log("  [CACHE HIT]");
     return answerCache[cacheKey];
   }
 
@@ -122,6 +126,7 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
           data = await res.json();
           text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
         } else if (apiKey.startsWith("gsk_")) {
+          const groqModel = await getGroqModel(apiKey);
           res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: {
@@ -129,12 +134,12 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
               Authorization: `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: groqModel,
               temperature: 0,
               messages: [
                 {
                   role: "system",
-                  content: "You are an expert exam solver. Always choose the 100% factually correct answer. Follow the requested output format strictly."
+                  content: "You are an expert exam solver. Reply ONLY with the requested format. No explanation."
                 },
                 { role: "user", content: prompt }
               ]
@@ -167,18 +172,18 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
           saveCache();
           return text;
         } else {
-          console.log(`  [API FAIL] Status ${res.status}: ${JSON.stringify(data.error || data).slice(0, 150)}`);
+          console.log(`  [API FAIL] Status ${res.status}: ${JSON.stringify(data.error || data).slice(0, 120)}`);
         }
       } catch (e) {
         console.log(`  [API Error] ${e.message}`);
       }
-      await sleep(1000);
+      await sleep(500);
     }
-    console.log(`  [WAIT] All keys busy (Round ${attempt}/5). Waiting 15s...`);
-    await sleep(15000);
+    console.log(`  [WAIT] All keys busy (Round ${attempt}/5). Waiting 10s...`);
+    await sleep(10000);
   }
 
-  throw new Error("All API keys exhausted! Stopping safely so no low score is submitted.");
+  throw new Error("All API keys exhausted!");
 }
 
 function parseRadioIndex(reply, optionsCount) {
@@ -195,7 +200,7 @@ function parseRadioIndex(reply, optionsCount) {
   throw new Error(`Invalid AI radio reply: "${reply}"`);
 }
 
-async function solveQuizPage(page, bypassCache = false) {
+async function solveQuizPage(page) {
   const blocks = await page.locator(".que").all();
   console.log(`  Solving ${blocks.length} question(s)...`);
 
@@ -218,13 +223,12 @@ async function solveQuizPage(page, bypassCache = false) {
       const cacheKey = `radio|${qText}|${opts.join("|")}`;
       const reply = await askAI(
         cacheKey,
-        `Read the question and options carefully. Reply ONLY with the single index number (0, 1, 2, 3...) of the 100% correct option. No explanation.\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`,
-        bypassCache
+        `Reply ONLY with the single index number (0, 1, 2, 3...) of the 100% correct option.\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`
       );
       const chosenIdx = parseRadioIndex(reply, radios.length);
       await radios[chosenIdx].click();
-      console.log(`  Q${i + 1}: Selected radio ${chosenIdx}`);
-      await sleep(400);
+      console.log(`  Q${i + 1}: Radio ${chosenIdx}`);
+      await sleep(150);
       continue;
     }
 
@@ -242,8 +246,7 @@ async function solveQuizPage(page, bypassCache = false) {
       const cacheKey = `checkbox|${qText}|${opts.join("|")}`;
       const reply = await askAI(
         cacheKey,
-        `Select ALL correct options. Reply ONLY with a JSON array of index numbers, e.g. [0, 2]. No explanation.\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`,
-        bypassCache
+        `Select ALL correct options. Reply ONLY with a JSON array of index numbers, e.g. [0, 2].\n\nQuestion:\n${qText}\n\nOptions:\n${opts.join("\n")}`
       );
       const nums = (reply.match(/\d+/g) || []).map((n) => parseInt(n, 10)).filter((n) => n >= 0 && n < checkboxes.length);
       if (nums.length === 0) throw new Error(`Invalid AI checkbox reply: "${reply}"`);
@@ -251,7 +254,7 @@ async function solveQuizPage(page, bypassCache = false) {
         if (!(await checkboxes[idx].isChecked())) await checkboxes[idx].click();
       }
       console.log(`  Q${i + 1}: Checked [${nums.join(", ")}]`);
-      await sleep(400);
+      await sleep(150);
       continue;
     }
 
@@ -267,49 +270,30 @@ async function solveQuizPage(page, bypassCache = false) {
         const cacheKey = `select|${qText}|${label}|${options.join("|")}`;
         const reply = await askAI(
           cacheKey,
-          `Pick the exact matching option index (never 0 if it says Choose). Reply ONLY with one number.\n\nQuestion: ${qText}\nItem: ${label}\nChoices:\n${options.map((o, k) => `${k}: ${o}`).join("\n")}`,
-          bypassCache
+          `Pick the exact matching option index (never 0 if it says Choose). Reply ONLY with one number.\n\nQuestion: ${qText}\nItem: ${label}\nChoices:\n${options.map((o, k) => `${k}: ${o}`).join("\n")}`
         );
         const match = reply.match(/\d+/);
         if (!match) throw new Error(`Invalid AI dropdown reply: "${reply}"`);
-        const idx = parseInt(match[0], 10);
-        await sel.selectOption({ index: idx });
+        await sel.selectOption({ index: parseInt(match[0], 10) });
       }
       console.log(`  Q${i + 1}: Matched dropdowns`);
-      await sleep(400);
+      await sleep(150);
       continue;
     }
 
-    // 4. Short Answer / Text input
+    // 4. Short Answer
     const inputs = await block.locator('input[type="text"]:not([disabled]), input[type="number"]:not([disabled])').all();
     if (inputs.length > 0) {
       const cacheKey = `text|${qText}`;
       const reply = await askAI(
         cacheKey,
-        `Reply ONLY with the exact short answer (a word, phrase, or number). No explanation.\n\nQuestion:\n${qText}`,
-        bypassCache
+        `Reply ONLY with the exact short answer.\n\nQuestion:\n${qText}`
       );
-      for (const inp of inputs) {
-        await inp.fill(reply);
-      }
-      console.log(`  Q${i + 1}: Filled short answer`);
-      await sleep(400);
+      for (const inp of inputs) await inp.fill(reply);
+      console.log(`  Q${i + 1}: Filled text`);
+      await sleep(150);
     }
   }
-}
-
-async function checkQuizPassed(page) {
-  const text = (await page.locator("#region-main").innerText().catch(() => "")).toLowerCase();
-  if (text.includes("done: receive a passing grade") || text.includes("done: receive a grade")) {
-    return true;
-  }
-  const gradeMatch = text.match(/(?:highest grade|final grade|grade):\s*([\d.]+)\s*(?:out of|\/)\s*([\d.]+)/i);
-  if (gradeMatch) {
-    const score = parseFloat(gradeMatch[1]);
-    const max = parseFloat(gradeMatch[2]);
-    if (max > 0 && score / max > 0.5) return true;
-  }
-  return false;
 }
 
 async function clickStartAndWait(page, btn) {
@@ -324,12 +308,12 @@ async function clickStartAndWait(page, btn) {
       await modalStart.click({ noWaitAfter: true, timeout: 90000 });
       break;
     }
-    await sleep(600);
+    await sleep(500);
   }
 
   await page.waitForURL((u) => u.toString().includes("/mod/quiz/attempt.php"), { timeout: 90000 }).catch(() => {});
   await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-  await sleep(1500);
+  await sleep(800);
 }
 
 async function runForStudent(student, index) {
@@ -339,7 +323,7 @@ async function runForStudent(student, index) {
   liveState.studentIndex = index + 1;
   liveState.totalStudents = STUDENTS.length;
   liveState.courses = {};
-  liveState.currentActivity = "በመግባት ላይ (Logging in)...";
+  liveState.currentActivity = "በመግባት ላይ...";
   pushLiveStatus(true);
 
   const browser = await chromium.launch({ headless: true });
@@ -351,42 +335,32 @@ async function runForStudent(student, index) {
     await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 90000 });
     await page.fill("#username", student.user);
     await page.fill("#password", student.pass);
-
     await page.locator("#loginbtn").click({ noWaitAfter: true, timeout: 90000 });
     await page.waitForURL((url) => !url.toString().includes("/login/"), { timeout: 90000 }).catch(() => {});
-    await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
 
     if (page.url().includes("/login/")) {
-      console.log(`❌ Login failed for ${student.user}. Skipping student.`);
-      liveState.currentActivity = "Login አልተሳካም";
-      pushLiveStatus(true);
+      console.log(`❌ Login failed for ${student.user}.`);
       return;
     }
-    console.log("✅ Logged in successfully!");
+    console.log("✅ Logged in!");
 
     for (let cIdx = 0; cIdx < COURSE_URLS.length; cIdx++) {
       const courseUrl = COURSE_URLS[cIdx];
       const idMatch = courseUrl.match(/id=(\d+)/);
       const courseKey = idMatch ? (COURSE_NAMES[idMatch[1]] || `Course ${idMatch[1]}`) : `Course ${cIdx + 1}`;
       console.log(`\n📘 Opening ${courseKey}: ${courseUrl}`);
-      const quizRetries = {};
 
       try {
         await page.goto(courseUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
-        await sleep(1500);
+        await sleep(1000);
 
         const allActs = page.locator('li.activity a[href*="/mod/"][href*="/view.php"]');
         const openCount = await allActs.count();
-        const totalActivities = Math.max(await page.locator("li.activity").count(), openCount);
+        const totalActivities = Math.max(await page.locator("li.activity").count(), openCount, 1);
         if (!openCount) {
-          console.log("⚠️ No activities found in this course. Moving to next course...");
+          console.log("⚠️ No activities found. Moving to next course...");
           continue;
         }
-
-        liveState.currentCourse = courseKey;
-        liveState.courses[courseKey] = { done: 0, total: totalActivities, percent: 0, currentActivity: "በመጀመር ላይ..." };
-        liveState.currentActivity = `${courseKey}: በመጀመር ላይ...`;
-        pushLiveStatus(true);
 
         const firstHref = await allActs.first().getAttribute("href");
         if (firstHref) {
@@ -410,98 +384,79 @@ async function runForStudent(student, index) {
           ).trim().replace(/\s+/g, " ") || `Step ${step + 1}`;
 
           const doneCount = Math.min(visitedUrls.size, totalActivities);
-          const percent = totalActivities > 0 ? Math.min(99, Math.round((doneCount / totalActivities) * 100)) : 0;
+          const percent = Math.min(99, Math.round((doneCount / totalActivities) * 100));
 
           liveState.currentCourse = courseKey;
           liveState.currentActivity = `${courseKey} - ${title}`;
-          liveState.courses[courseKey] = {
-            done: doneCount,
-            total: totalActivities,
-            percent,
-            currentActivity: title
-          };
+          liveState.courses[courseKey] = { done: doneCount, total: totalActivities, percent, currentActivity: title };
           pushLiveStatus(false);
 
           console.log(`[Step ${step + 1}] (${percent}%) ${title} | ${url}`);
 
-          await scrollToBottom(page);
+          // 1. ፈጣን ስክሮል + Mark as done ካለ ንካ
+          await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+          await sleep(300);
           const markDoneBtn = page.locator('button:has-text("Mark as done")').first();
           if (await markDoneBtn.count()) {
             await markDoneBtn.click({ noWaitAfter: true }).catch(() => {});
-            await sleep(1500);
+            await sleep(600);
           }
 
+          // 2. Quiz Attempt ገጽ ላይ ከሆነ ጥያቄዎቹን መልስ
           if (url.includes("/mod/quiz/attempt.php")) {
-            const bypass = (quizRetries[url.split("?")[0]] || 0) > 0;
-            await solveQuizPage(page, bypass);
+            await solveQuizPage(page);
             const nextBtn = page.locator('input[name="next"], button[name="next"], .mod_quiz-next-nav').first();
             if (await nextBtn.count()) {
               await nextBtn.click({ noWaitAfter: true });
               await page.waitForURL((u) => u.toString() !== url, { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(1500);
               continue;
             }
-          } else if (url.includes("/mod/quiz/summary.php")) {
+          }
+          // 3. Quiz Summary ገጽ ላይ ከሆነ Submit all and finish ንካ
+          else if (url.includes("/mod/quiz/summary.php")) {
             const submitBtn = page.locator('button:has-text("Submit all and finish"), input[value*="Submit all and finish"]').first();
             if (await submitBtn.count()) {
               await submitBtn.click({ noWaitAfter: true });
-              await sleep(2000);
+              await sleep(1500);
               const confirmBtn = page.locator('.modal-dialog button:has-text("Submit all and finish")').last();
-              if (await confirmBtn.count()) {
-                await confirmBtn.click({ noWaitAfter: true });
-              }
+              if (await confirmBtn.count()) await confirmBtn.click({ noWaitAfter: true });
               await page.waitForURL((u) => !u.toString().includes("/summary.php"), { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(2000);
               continue;
             }
-          } else if (url.includes("/mod/quiz/review.php")) {
+          }
+          // 4. Quiz Review ገጽ ላይ ከሆነ Finish review ንካ
+          else if (url.includes("/mod/quiz/review.php")) {
             const finishReview = page.locator('a:has-text("Finish review")').first();
             if (await finishReview.count()) {
               await finishReview.click({ noWaitAfter: true });
               await page.waitForURL((u) => !u.toString().includes("/review.php"), { timeout: 90000 }).catch(() => {});
               await page.waitForLoadState("domcontentloaded", { timeout: 90000 }).catch(() => {});
-              await sleep(1500);
               continue;
             }
-          } else if (url.includes("/mod/quiz/view.php")) {
-            const passed = await checkQuizPassed(page);
-            if (!passed) {
-              const startBtn = page.locator(
-                'button:has-text("Attempt quiz"):not(:has-text("Re-attempt")), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt")'
-              ).first();
+          }
+          // 5. Quiz ዋና ገጽ ላይ ከሆነ — Re-attempt ካለ ዝለል፣ Attempt/Continue ካለ ስራ!
+          else if (url.includes("/mod/quiz/view.php")) {
+            const reattemptBtn = page.locator('button:has-text("Re-attempt quiz")').first();
+            const startBtn = page.locator(
+              'button:has-text("Attempt quiz"):not(:has-text("Re-attempt")), button:has-text("Continue your attempt"), button:has-text("Continue the last attempt")'
+            ).first();
 
-              if (await startBtn.count()) {
-                await clickStartAndWait(page, startBtn);
-                continue;
-              }
-
-              const reattemptBtn = page.locator('button:has-text("Re-attempt quiz")').first();
-              if (await reattemptBtn.count()) {
-                const tries = quizRetries[url] || 0;
-                if (tries < 10) {
-                  quizRetries[url] = tries + 1;
-                  quizRetries["/mod/quiz/attempt.php"] = tries + 1;
-                  console.log(`🔄 Quiz NOT passed! Retrying fresh (Try ${tries + 1}/10)...`);
-                  await clickStartAndWait(page, reattemptBtn);
-                  continue;
-                } else {
-                  console.log(`⛔ Quiz stuck after 10 tries (likely broken). Moving to next course.`);
-                  break;
-                }
-              }
-            } else {
-              console.log("✅ Quiz passed! Proceeding to next activity...");
+            if (await startBtn.count()) {
+              console.log("  📝 Starting/Continuing quiz...");
+              await clickStartAndWait(page, startBtn);
+              continue;
+            } else if (await reattemptBtn.count()) {
+              console.log("  ⏭️ Already attempted (Re-attempt found). Skipping to next activity...");
             }
-          } else {
-            await sleep(1500);
           }
 
+          // 6. ወደ ቀጣዩ Activity ሂድ
           let nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           if (!(await nextAct.count())) {
             await page.reload({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {});
-            await sleep(2000);
+            await sleep(1200);
             nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           }
 
@@ -515,16 +470,11 @@ async function runForStudent(student, index) {
             }
           } else {
             console.log(`✅ ${courseKey} finished for ${student.user}!`);
-            liveState.courses[courseKey] = {
-              done: totalActivities,
-              total: totalActivities,
-              percent: 100,
-              currentActivity: "ተጠናቋል ✓"
-            };
+            liveState.courses[courseKey] = { done: totalActivities, total: totalActivities, percent: 100, currentActivity: "ተጠናቋል ✓" };
             pushLiveStatus(true);
             break;
           }
-          await sleep(1000);
+          await sleep(300);
         }
       } catch (courseErr) {
         console.log(`⚠️ Course error (${courseErr.message}). Moving to next course...`);
