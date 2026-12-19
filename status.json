@@ -1,29 +1,10 @@
 {
-  "status": "done",
+  "status": "running",
   "student": "motta_sec985_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 4",
-  "currentActivity": "ሁሉም ተጠናቋል ✓",
-  "courses": {
-    "Course 2": {
-      "done": 1,
-      "total": 1,
-      "percent": 99,
-      "currentActivity": "M1 Session 1 Self Check"
-    },
-    "Course 3": {
-      "done": 7,
-      "total": 139,
-      "percent": 5,
-      "currentActivity": "Module1 Session 1 Self-check"
-    },
-    "Course 4": {
-      "done": 121,
-      "total": 121,
-      "percent": 100,
-      "currentActivity": "ተጠናቋል ✓"
-    }
-  },
-  "updatedAt": "2026-12-19T08:59:32.137Z"
+  "currentCourse": "",
+  "currentActivity": "በመግባት ላይ (Logging in)...",
+  "courses": {},
+  "updatedAt": "2026-12-19T09:34:02.885Z"
 }
