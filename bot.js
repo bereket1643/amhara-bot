@@ -129,7 +129,7 @@ async function askAI(cacheKey, prompt, bypassCache = false) {
               Authorization: `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: "llama-3.1-8b-instant",
+              model: "llama-3.3-70b-versatile",
               temperature: 0,
               messages: [
                 {
@@ -318,7 +318,6 @@ async function clickStartAndWait(page, btn) {
     '.modal-dialog button:has-text("Start attempt"), .modal-dialog input[value="Start attempt"], input#id_submitbutton'
   ).first();
 
-  // የTime limit ሳጥን ካለ ወይም ቀጥታ ወደ attempt.php ከገባ ይጠብቃል
   for (let i = 0; i < 6; i++) {
     if (page.url().includes("/mod/quiz/attempt.php")) break;
     if (await modalStart.isVisible().catch(() => false)) {
@@ -425,7 +424,6 @@ async function runForStudent(student, index) {
 
           console.log(`[Step ${step + 1}] (${percent}%) ${title} | ${url}`);
 
-          // 1. ገጹን እስከ ታች ስክሮል አድርግና Mark as done ካለ ንካ
           await scrollToBottom(page);
           const markDoneBtn = page.locator('button:has-text("Mark as done")').first();
           if (await markDoneBtn.count()) {
@@ -433,7 +431,6 @@ async function runForStudent(student, index) {
             await sleep(1500);
           }
 
-          // 2. Quiz attempt ገጽ ላይ ከሆነ ሁሉንም ጥያቄ መልስ
           if (url.includes("/mod/quiz/attempt.php")) {
             const bypass = (quizRetries[url.split("?")[0]] || 0) > 0;
             await solveQuizPage(page, bypass);
@@ -445,9 +442,7 @@ async function runForStudent(student, index) {
               await sleep(1500);
               continue;
             }
-          }
-          // 3. Quiz summary ገጽ ላይ ከሆነ Submit all and finish ንካ
-          else if (url.includes("/mod/quiz/summary.php")) {
+          } else if (url.includes("/mod/quiz/summary.php")) {
             const submitBtn = page.locator('button:has-text("Submit all and finish"), input[value*="Submit all and finish"]').first();
             if (await submitBtn.count()) {
               await submitBtn.click({ noWaitAfter: true });
@@ -461,9 +456,7 @@ async function runForStudent(student, index) {
               await sleep(2000);
               continue;
             }
-          }
-          // 4. Quiz review ገጽ ላይ ከሆነ ወደ Quiz ዋና ገጽ ተመልሰህ ማለፉን አረጋግጥ
-          else if (url.includes("/mod/quiz/review.php")) {
+          } else if (url.includes("/mod/quiz/review.php")) {
             const finishReview = page.locator('a:has-text("Finish review")').first();
             if (await finishReview.count()) {
               await finishReview.click({ noWaitAfter: true });
@@ -472,9 +465,7 @@ async function runForStudent(student, index) {
               await sleep(1500);
               continue;
             }
-          }
-          // 5. Quiz ዋና ገጽ ላይ ከሆነ — ካላለፈ በፍጹም አያልፍም!
-          else if (url.includes("/mod/quiz/view.php")) {
+          } else if (url.includes("/mod/quiz/view.php")) {
             const passed = await checkQuizPassed(page);
             if (!passed) {
               const startBtn = page.locator(
@@ -507,7 +498,6 @@ async function runForStudent(student, index) {
             await sleep(1500);
           }
 
-          // 6. ወደ ቀጣዩ Activity ሂድ
           let nextAct = page.locator('#next-activity-link, .next-activity-link a, a:has-text("Next activity")').first();
           if (!(await nextAct.count())) {
             await page.reload({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {});
