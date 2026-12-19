@@ -277,10 +277,10 @@ async function runForStudent(student, index) {
     await page.goto("https://digitalamhara.et/dl/login/index.php", { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.fill("#username", student.user);
     await page.fill("#password", student.pass);
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {}),
-      page.click("#loginbtn")
-    ]);
+
+    await page.locator("#loginbtn").click({ noWaitAfter: true, timeout: 60000 });
+    await page.waitForURL((url) => !url.toString().includes("/login/"), { timeout: 90000 }).catch(() => {});
+    await page.waitForLoadState("domcontentloaded", { timeout: 60000 }).catch(() => {});
 
     if (page.url().includes("/login/")) {
       console.log(`❌ Login failed for ${student.user}. Skipping student.`);
