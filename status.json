@@ -4,7 +4,7 @@
   "studentIndex": 1,
   "totalStudents": 1,
   "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - 2.3 Insert References",
+  "currentActivity": "Course 2 - 2.5 MS Word Security and Protections",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -13,11 +13,11 @@
       "currentActivity": "M1 Session 2 Self Check"
     },
     "Course 2": {
-      "done": 12,
+      "done": 14,
       "total": 164,
-      "percent": 7,
-      "currentActivity": "2.3 Insert References"
+      "percent": 9,
+      "currentActivity": "2.5 MS Word Security and Protections"
     }
   },
-  "updatedAt": "2026-12-19T10:57:13.605Z"
+  "updatedAt": "2026-12-19T10:57:56.123Z"
 }
