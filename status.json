@@ -3,8 +3,15 @@
   "student": "motta_sec985_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "",
-  "currentActivity": "በመግባት ላይ (Logging in)...",
-  "courses": {},
-  "updatedAt": "2026-12-19T10:23:58.019Z"
+  "currentCourse": "Course 1",
+  "currentActivity": "Course 1: በመጀመር ላይ...",
+  "courses": {
+    "Course 1": {
+      "done": 0,
+      "total": 3,
+      "percent": 0,
+      "currentActivity": "በመጀመር ላይ..."
+    }
+  },
+  "updatedAt": "2026-12-19T10:26:04.881Z"
 }
