@@ -3,8 +3,8 @@
   "student": "motta_sec730_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 2",
-  "currentActivity": "Course 2 - Overview",
+  "currentCourse": "Course 3",
+  "currentActivity": "Course 3 - Overview",
   "courses": {
     "Course 1": {
       "done": 3,
@@ -13,11 +13,17 @@
       "currentActivity": "M1 Session 1 Self Check"
     },
     "Course 2": {
-      "done": 1,
+      "done": 7,
       "total": 164,
+      "percent": 4,
+      "currentActivity": "Module1 Session 1 Self-check"
+    },
+    "Course 3": {
+      "done": 1,
+      "total": 121,
       "percent": 1,
       "currentActivity": "Overview"
     }
   },
-  "updatedAt": "2026-12-19T19:41:51.438Z"
+  "updatedAt": "2026-12-19T19:45:01.149Z"
 }
