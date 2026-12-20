@@ -3,8 +3,15 @@
   "student": "motta_sec730_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "",
-  "currentActivity": "በመግባት ላይ...",
-  "courses": {},
-  "updatedAt": "2026-12-20T08:24:16.684Z"
+  "currentCourse": "Course 1",
+  "currentActivity": "Course 1 - M1 Session 2 Self Check",
+  "courses": {
+    "Course 1": {
+      "done": 3,
+      "total": 3,
+      "percent": 99,
+      "currentActivity": "M1 Session 2 Self Check"
+    }
+  },
+  "updatedAt": "2026-12-20T08:26:17.229Z"
 }
