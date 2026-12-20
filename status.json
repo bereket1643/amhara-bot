@@ -3,8 +3,15 @@
   "student": "motta_sec243_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "",
-  "currentActivity": "በመግባት ላይ...",
-  "courses": {},
-  "updatedAt": "2026-12-20T07:16:35.701Z"
+  "currentCourse": "Course 1",
+  "currentActivity": "Course 1 - Module 3 Knowledge Assessment",
+  "courses": {
+    "Course 1": {
+      "done": 3,
+      "total": 3,
+      "percent": 99,
+      "currentActivity": "Module 3 Knowledge Assessment"
+    }
+  },
+  "updatedAt": "2026-12-20T07:18:36.738Z"
 }
