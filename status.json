@@ -3,15 +3,21 @@
   "student": "motta_sec243_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - M7 Session 1 Self-check",
+  "currentCourse": "Course 2",
+  "currentActivity": "Course 2 - Module1 Session 1 Self-check",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "M7 Session 1 Self-check"
+      "currentActivity": "M7 Session 2 Self-Check"
+    },
+    "Course 2": {
+      "done": 7,
+      "total": 164,
+      "percent": 4,
+      "currentActivity": "Module1 Session 1 Self-check"
     }
   },
-  "updatedAt": "2026-12-20T07:26:57.452Z"
+  "updatedAt": "2026-12-20T07:28:57.676Z"
 }
