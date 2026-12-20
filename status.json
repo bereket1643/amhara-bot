@@ -3,15 +3,27 @@
   "student": "motta_sec730_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - Module 1 Knowledge Assessment",
+  "currentCourse": "Course 3",
+  "currentActivity": "Course 3 - Overview",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
       "currentActivity": "Module 1 Knowledge Assessment"
+    },
+    "Course 2": {
+      "done": 7,
+      "total": 164,
+      "percent": 4,
+      "currentActivity": "Module1 Session 1 Self-check"
+    },
+    "Course 3": {
+      "done": 1,
+      "total": 121,
+      "percent": 1,
+      "currentActivity": "Overview"
     }
   },
-  "updatedAt": "2026-12-20T08:32:36.092Z"
+  "updatedAt": "2026-12-20T08:35:14.659Z"
 }
