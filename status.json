@@ -3,15 +3,21 @@
   "student": "motta_sec501_@gmail.com",
   "studentIndex": 1,
   "totalStudents": 1,
-  "currentCourse": "Course 1",
-  "currentActivity": "Course 1 - M1 Session 4 Self Check",
+  "currentCourse": "Course 2",
+  "currentActivity": "Course 2 - Session 1 Summary",
   "courses": {
     "Course 1": {
       "done": 3,
       "total": 3,
       "percent": 99,
-      "currentActivity": "M1 Session 4 Self Check"
+      "currentActivity": "Module 1 Knowledge Assessment"
+    },
+    "Course 2": {
+      "done": 6,
+      "total": 164,
+      "percent": 4,
+      "currentActivity": "Session 1 Summary"
     }
   },
-  "updatedAt": "2026-12-21T16:36:25.895Z"
+  "updatedAt": "2026-12-21T16:38:41.482Z"
 }
