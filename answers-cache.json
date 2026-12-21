@@ -857,5 +857,8 @@
   "radio|What is the function of the Save As command?|0: a. Exits the program|1: b. Deletes the document|2: c. Prints the document|3: d. Saves the file under a new name or location|4: Clear my choice": "3",
   "radio|Which of the following is an example of system software?|0: a. Google Chrome|1: b. Microsoft Word|2: c. VLC Media Player|3: d. Windows 10|4: Clear my choice": "3",
   "radio|Which of the following is an example of productivity software?|0: a. Facebook|1: b. Google Chrome|2: c. TikTok|3: d. Microsoft Excel|4: Clear my choice": "3",
-  "radio|Which component displays visual output to the user?|0: a. Monitor|1: b. CPU|2: c. USB Drive|3: d. Keyboard|4: Clear my choice": "0"
+  "radio|Which component displays visual output to the user?|0: a. Monitor|1: b. CPU|2: c. USB Drive|3: d. Keyboard|4: Clear my choice": "0",
+  "radio|What should you always do before shutting down a computer?|0: a. Save all work and close programs|1: b. Delete files|2: c. Disconnect from the internet|3: d. Log off only|4: Clear my choice": "0",
+  "radio|Which storage device is fastest for data access?|0: a. DVD|1: b. HDD|2: c. Floppy Disk|3: d. SSD|4: Clear my choice": "3",
+  "radio|What should you always do before installing software?|0: a. Check that the source is trusted and official|1: b. Disable antivirus|2: c. Disconnect from Wi-Fi|3: d. Turn off the monitor|4: Clear my choice": "0"
 }
